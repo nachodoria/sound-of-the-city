@@ -34,15 +34,9 @@ npm run diff             # see what will change
 npm run deploy
 ```
 
-The stack keeps the S3 bucket private and creates a CloudFront distribution with origin access control for browser reads. After deployment, copy the `WorldDataUrl` output into the app's `.env.local`:
+The stack keeps the S3 bucket private. Browsers read the file through a CloudFront distribution with origin access control: https://dpx5vtpk0k5pa.cloudfront.net/world.json (the `WorldDataUrl` output). The app uses that URL by default, in `app/page.tsx`, so local dev and every Amplify environment get live data with no setup.
 
-```bash
-cd ..
-cp .env.example .env.local
-# Set NEXT_PUBLIC_WORLD_DATA_URL to the deployed WorldDataUrl value.
-```
-
-Because `NEXT_PUBLIC_*` values are included at build time, set this before running `npm run dev` or building the app. The data URL is refreshed hourly and served through CloudFront.
+To point the app at another copy, set `NEXT_PUBLIC_WORLD_DATA_URL` in `.env.local` (see `.env.example`). `NEXT_PUBLIC_*` values are built into the page, so set it before `npm run dev` or a build. If the stack is ever recreated, the CloudFront domain changes: update the default in `app/page.tsx` to match.
 
 To run the job right away instead of waiting for the hour, use the function name the deploy printed:
 

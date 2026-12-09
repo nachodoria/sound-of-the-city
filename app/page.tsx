@@ -7,7 +7,9 @@ import { SoundscapePanel } from "@/components/SoundscapePanel";
 import citiesData from "@/public/planet/data/cities.json";
 
 const cities = citiesData as City[];
-const worldDataUrl = process.env.NEXT_PUBLIC_WORLD_DATA_URL || "/world.json";
+// world.json is public data served by CloudFront (infra/, output WorldDataUrl), so its URL can live in code.
+// Set NEXT_PUBLIC_WORLD_DATA_URL to point a build at another copy, like a local file in public/.
+const worldDataUrl = process.env.NEXT_PUBLIC_WORLD_DATA_URL || "https://dpx5vtpk0k5pa.cloudfront.net/world.json";
 
 type Weather = {
   time: string;
