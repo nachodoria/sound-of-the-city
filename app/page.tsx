@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { PixelPlanet, type City } from "@/components/planet/PixelPlanet";
 import { CitySearch } from "@/components/CitySearch";
 import { SoundscapePanel } from "@/components/SoundscapePanel";
+import { getSoundEngine } from "@/components/soundscape/engine";
 import citiesData from "@/public/planet/data/cities.json";
 
 const cities = citiesData as City[];
@@ -17,6 +18,7 @@ type Weather = {
   code: number;
   isDay: boolean;
   temperatureC: number;
+  humidity: number;
   cloudCover: number;
   precipitationMm: number;
   snowfallCm: number;
@@ -27,7 +29,7 @@ type Weather = {
 type WorldData = {
   version: 1;
   generatedAt: string;
-  places: Record<string, { weather: Weather | null }>;
+  places: Record<string, { weather: Weather | null; air: { usAqi: number | null } | null }>;
 };
 
 function isWorldData(value: unknown): value is WorldData {
@@ -66,6 +68,12 @@ export default function Home() {
     [selectedCityId],
   );
   const selectedWeather = selectedCityId ? world?.places[selectedCityId]?.weather ?? null : null;
+  const selectedAir = selectedCityId ? world?.places[selectedCityId]?.air ?? null : null;
+
+  // Closing the city view stops the music.
+  useEffect(() => {
+    if (!selectedCityId) void getSoundEngine().stop();
+  }, [selectedCityId]);
 
   let dataMessage: string | undefined;
   if (worldStatus === "loading") {
@@ -95,9 +103,9 @@ export default function Home() {
       {selectedCity ? (
         <div className="absolute bottom-4 left-4 z-20 w-[calc(100%-2rem)] sm:bottom-6 sm:left-6 sm:w-auto">
           <SoundscapePanel
-            key={selectedCity.id}
             city={selectedCity}
             weather={selectedWeather}
+            air={selectedAir}
             generatedAt={world?.generatedAt}
             dataMessage={dataMessage}
           />

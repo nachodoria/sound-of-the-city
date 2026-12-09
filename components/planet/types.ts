@@ -1,5 +1,29 @@
 /** A city the listener can pick. `id` is the stable key for the soundtrack lookup. */
-export type City = { id: string; name: string; country: string; lat: number; lon: number; tz: string };
+export type Biome =
+  | "rainforest"
+  | "savanna"
+  | "desert"
+  | "mediterranean"
+  | "temperate"
+  | "steppe"
+  | "boreal"
+  | "polar"
+  | "highland"
+  | "tropical";
+
+export type City = {
+  id: string;
+  name: string;
+  country: string;
+  lat: number;
+  lon: number;
+  tz: string;
+  /** Traits from scripts/tag-cities.mjs, used by the sound engine */
+  biome: Biome;
+  coastal: boolean;
+  elevation: number;
+  densityPerKm2: number;
+};
 export type Country = { index: number; id: string; name: string };
 
 export type PlanetPoint = {

@@ -1,8 +1,16 @@
+import type { Biome, City } from "@/components/planet/types";
+import { BIOMES, densityTier, type BiomeProfile, type DensityTier } from "./biomes";
+import { GROOVES, type Groove, type GrooveId } from "./grooves";
+import { localClock } from "./localClock";
+import { MOOD_BY_ID, pickMood, type Conditions } from "./moods";
+import { cityKey, type MusicalKey, type Scale } from "./theory";
+
 export type WeatherInput = {
   condition: string;
   code: number;
   isDay: boolean;
   temperatureC: number;
+  humidity?: number;
   cloudCover: number;
   precipitationMm: number;
   snowfallCm: number;
@@ -10,101 +18,193 @@ export type WeatherInput = {
   gustKmh: number;
 };
 
-export type SoundScale = "major" | "dorian" | "pentatonic" | "phrygian" | "lydian";
+export type AirInput = { usAqi: number | null };
 
 export type SoundRecipe = {
-  mood: string;
-  condition: string;
-  tempo: number;
-  scale: SoundScale;
-  rootMidi: number;
-  brightness: number;
-  density: number;
-  wind: number;
-  rain: number;
-  seed: number;
-  layers: string[];
+  cityId: string;
   hasWeather: boolean;
+  mood: { id: string; name: string; family: string; style: string };
+  tempo: number;
+  scale: Scale;
+  key: MusicalKey;
+  /** MIDI note of the key's root in octave 3 */
+  rootMidi: number;
+  grooveId: GrooveId;
+  groove: Groove;
+  biome: Biome;
+  biomeProfile: BiomeProfile;
+  coastal: boolean;
+  density: DensityTier;
+  densityPerKm2: number;
+  /** 0–1 controls */
+  energy: number;
+  brightness: number;
+  grit: number;
+  wetness: number;
+  crowd: number;
+  wind: number;
+  gust: number;
+  rain: number;
+  snow: number;
+  heat: number;
+  cold: number;
+  humidity: number;
+  clearSky: number;
+  seed: number;
+  localTime: string;
+  /** "Why it sounds like this" lines */
+  reasons: string[];
+  layers: string[];
 };
 
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-const finite = (value: number, fallback = 0) => (Number.isFinite(value) ? value : fallback);
+export type RecipeOverrides = { moodId?: string; biome?: Biome };
 
-function hashCityId(cityId: string): number {
-  let hash = 2166136261;
-  for (let i = 0; i < cityId.length; i++) {
-    hash ^= cityId.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
+const clamp = (v: number, min = 0, max = 1) => Math.min(max, Math.max(min, v));
+const finite = (v: number | null | undefined, fallback = 0) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
+
+function hash(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
   }
-  return hash >>> 0;
+  return h >>> 0;
 }
 
-function classifyWeather(weather: WeatherInput): { mood: string; scale: SoundScale; layers: string[] } {
-  const code = weather.code;
-  if ((code >= 95 && code <= 99) || code === 96 || code === 99) {
-    return { mood: "charged", scale: "phrygian", layers: ["low drone", "wind texture", "slow pulses"] };
-  }
-  if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86) || weather.snowfallCm > 0) {
-    return { mood: "hushed", scale: "pentatonic", layers: ["soft pad", "sparse bells", "snow texture"] };
-  }
-  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82) || weather.precipitationMm > 0) {
-    return { mood: "reflective", scale: "dorian", layers: ["warm pad", "muted plucks", "rain texture"] };
-  }
-  if (code === 45 || code === 48) {
-    return { mood: "misty", scale: "dorian", layers: ["soft pad", "distant bells", "air texture"] };
-  }
-  if (code === 0 || code === 1) {
-    return { mood: "open", scale: "lydian", layers: ["warm pad", "glass bells", "slow pulse"] };
-  }
-  if (code === 2 || code === 3) {
-    return { mood: "settled", scale: "major", layers: ["soft pad", "rounded plucks", "slow pulse"] };
-  }
-  return { mood: "still", scale: "pentatonic", layers: ["soft pad", "sparse bells"] };
+/** How busy a city usually is at this local hour, 0–1. */
+function timeOfDayEnergy(hour: number, weekday: number): number {
+  const weekendNight = (weekday === 5 || weekday === 6) && hour >= 21;
+  if (weekendNight) return 0.95;
+  if (hour < 5) return 0.1;
+  if (hour < 7) return 0.35;
+  if (hour < 10) return 0.7;
+  if (hour < 17) return 0.6;
+  if (hour < 20) return 0.85;
+  return 0.55;
 }
 
-/** Map a city's current weather to bounded, repeatable musical controls. */
-export function createSoundRecipe(cityId: string, weather: WeatherInput | null): SoundRecipe {
-  const seed = hashCityId(cityId);
-  if (!weather) {
-    return {
-      mood: "still",
-      condition: "weather unavailable",
-      tempo: 66,
-      scale: "pentatonic",
-      rootMidi: 48 + (seed % 12),
-      brightness: 0.45,
-      density: 0.22,
-      wind: 0,
-      rain: 0,
-      seed,
-      layers: ["soft pad", "sparse bells"],
-      hasWeather: false,
-    };
-  }
+function gritLabel(aqi: number): string {
+  if (aqi <= 50) return "crystal clear";
+  if (aqi <= 100) return "light grit";
+  if (aqi <= 150) return "hazy grit";
+  return "heavy grit";
+}
 
-  const description = classifyWeather(weather);
-  const cloudCover = clamp(finite(weather.cloudCover, 50), 0, 100) / 100;
-  const wind = clamp(Math.max(finite(weather.windKmh), finite(weather.gustKmh) * 0.65) / 55, 0, 1);
-  const rain = clamp(finite(weather.precipitationMm) / 4, 0, 1);
-  const snow = clamp(finite(weather.snowfallCm) / 3, 0, 1);
-  const energy = clamp(wind * 0.55 + rain * 0.3 + snow * 0.15, 0, 1);
-  const daylight = weather.isDay ? 0.16 : 0;
-  const brightness = clamp(0.18 + (1 - cloudCover) * 0.62 + daylight, 0.15, 0.95);
-  const temperature = finite(weather.temperatureC, 15);
-  const octaveShift = temperature >= 25 ? 12 : temperature <= 0 ? -12 : 0;
+/** Turn a city, its live conditions and the current time into the controls the engine plays. */
+export function createSoundRecipe(
+  city: City,
+  weather: WeatherInput | null,
+  air: AirInput | null,
+  now: Date = new Date(),
+  overrides: RecipeOverrides = {},
+): SoundRecipe {
+  const seed = hash(city.id);
+  const clock = localClock(city.tz, city.lat, city.lon, now);
+  const biome = overrides.biome ?? city.biome ?? "temperate";
+  const biomeProfile = BIOMES[biome];
+  const density = densityTier(finite(city.densityPerKm2, 3000));
+  const usAqi = air && typeof air.usAqi === "number" && Number.isFinite(air.usAqi) ? air.usAqi : null;
+
+  const conditions: Conditions = {
+    hasWeather: !!weather,
+    code: weather ? finite(weather.code, -1) : -1,
+    isDay: weather ? !!weather.isDay : clock.sunElevation > 0,
+    temperatureC: finite(weather?.temperatureC, 15),
+    humidity: finite(weather?.humidity, 60),
+    cloudCover: finite(weather?.cloudCover, 50),
+    precipitationMm: Math.max(0, finite(weather?.precipitationMm)),
+    snowfallCm: Math.max(0, finite(weather?.snowfallCm)),
+    windKmh: Math.max(0, finite(weather?.windKmh)),
+    gustKmh: Math.max(0, finite(weather?.gustKmh)),
+    usAqi,
+    biome,
+    coastal: !!city.coastal,
+    clock,
+  };
+
+  const mood = (overrides.moodId && MOOD_BY_ID.get(overrides.moodId)) || pickMood(conditions);
+  const groove = GROOVES[mood.groove];
+
+  const wind = clamp(Math.max(conditions.windKmh, conditions.gustKmh * 0.65) / 55);
+  const gust = clamp((conditions.gustKmh - conditions.windKmh) / 40);
+  const rain = clamp(conditions.precipitationMm / 4);
+  const snow = clamp(conditions.snowfallCm / 2);
+  const fog = conditions.code === 45 || conditions.code === 48;
+  const storm = [95, 96, 99].includes(conditions.code);
+  const clearSky = clamp(1 - conditions.cloudCover / 100);
+  const heat = clamp((conditions.temperatureC - 28) / 12);
+  const cold = clamp(-conditions.temperatureC / 20);
+  const humidity = clamp(conditions.humidity / 100);
+  const intensity = clamp(Math.max(rain, snow * 0.7, storm ? 1 : 0, wind * 0.8));
+  const crowd = density.crowd;
+
+  const energy = clamp(
+    timeOfDayEnergy(clock.hour, clock.weekday) * 0.3 +
+      intensity * 0.2 +
+      wind * 0.1 +
+      crowd * 0.2 +
+      clamp((mood.bpm - 60) / 114) * 0.2,
+  );
+  const tempo = Math.round(clamp(mood.bpm + density.bpmShift + (energy - 0.5) * 8, 56, 180));
+  const daylight = clamp((clock.sunElevation + 6) / 30);
+  const brightness = clamp(0.15 + clearSky * 0.4 + daylight * 0.35 + (fog ? -0.2 : 0) + cold * 0.1, 0.1, 0.95);
+  const aqiGrit = usAqi === null ? 0 : clamp((usAqi - 50) / 200);
+  const grit = clamp(aqiGrit + crowd * 0.08);
+  const wetness = clamp(Math.max(rain, snow * 0.6, fog ? 0.5 : 0, humidity > 0.85 ? 0.25 : 0));
+
+  const key = cityKey(seed, mood.scale);
+  const localTime = `${String(clock.hour).padStart(2, "0")}:${String(clock.minute).padStart(2, "0")}`;
+
+  const reasons = [`${mood.because(conditions)} → ${mood.name}`];
+  reasons.push(`${biomeProfile.label} → ${biomeProfile.leadLabel} & ${biomeProfile.percLabel}`);
+  reasons.push(`${Math.round(finite(city.densityPerKm2)).toLocaleString("en-US")} people/km² → ${density.label.toLowerCase()}`);
+  if (usAqi !== null && mood.family !== "Air") reasons.push(`Air quality ${usAqi} → ${gritLabel(usAqi)}`);
+  else if (usAqi !== null) reasons[0] = `${mood.because(conditions)} → ${mood.name}, ${gritLabel(usAqi)}`;
+  if (conditions.windKmh >= 20) reasons.push(`Wind ${Math.round(conditions.windKmh)} km/h → filter sweeps`);
+  if (heat > 0.15) reasons.push(`${Math.round(conditions.temperatureC)}°C → heat shimmer`);
+  if (cold > 0.15) reasons.push(`${Math.round(conditions.temperatureC)}°C → glassy, high register`);
+  if (city.coastal) reasons.push("By the sea → waves & dub echoes");
+
+  const layers = [biomeProfile.leadLabel, "pad"];
+  if (!groove.beatless) layers.push(groove.logDrum ? "log-drum bass" : "bass", "drums");
+  if (biomeProfile.perc !== "none" && !groove.beatless) layers.push(biomeProfile.percLabel);
+  layers.push(biomeProfile.textureLabel);
+  if (rain > 0 || conditions.precipitationMm > 0.2) layers.push("rain");
+  if (wind > 0.3) layers.push("wind");
+  if (city.coastal) layers.push("waves");
+  if (crowd >= 0.5) layers.push(crowd >= 0.75 ? "crowd & traffic" : "city hum");
 
   return {
-    mood: description.mood,
-    condition: weather.condition || "current conditions",
-    tempo: Math.round(60 + energy * 28),
-    scale: description.scale,
-    rootMidi: 45 + (seed % 12) + octaveShift,
+    cityId: city.id,
+    hasWeather: !!weather,
+    mood: { id: mood.id, name: mood.name, family: mood.family, style: mood.style },
+    tempo,
+    scale: mood.scale,
+    key,
+    rootMidi: 48 + key.pitchClass,
+    grooveId: mood.groove,
+    groove,
+    biome,
+    biomeProfile,
+    coastal: !!city.coastal,
+    density,
+    densityPerKm2: finite(city.densityPerKm2),
+    energy,
     brightness,
-    density: clamp(0.18 + energy * 0.42, 0.18, 0.6),
+    grit,
+    wetness,
+    crowd,
     wind,
-    rain: clamp(Math.max(rain, snow * 0.45), 0, 1),
+    gust,
+    rain,
+    snow,
+    heat,
+    cold,
+    humidity,
+    clearSky,
     seed,
-    layers: description.layers,
-    hasWeather: true,
+    localTime,
+    reasons,
+    layers,
   };
 }

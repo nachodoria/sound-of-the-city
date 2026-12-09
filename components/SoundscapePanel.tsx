@@ -1,138 +1,203 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { SoundscapeEngine } from "@/components/soundscape/engine";
-import { createSoundRecipe } from "@/components/soundscape/recipe";
-import type { WeatherInput } from "@/components/soundscape/recipe";
-import type { City } from "@/components/planet/PixelPlanet";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import type { Biome, City } from "@/components/planet/types";
+import { BIOMES } from "@/components/soundscape/biomes";
+import { getSoundEngine } from "@/components/soundscape/engine";
+import { MOODS } from "@/components/soundscape/moods";
+import { createSoundRecipe, type AirInput, type RecipeOverrides, type WeatherInput } from "@/components/soundscape/recipe";
 
 type Weather = WeatherInput & { time: string };
 
 type Props = {
   city: City;
   weather: Weather | null;
+  air: AirInput | null;
   generatedAt?: string;
   dataMessage?: string;
 };
 
-function formatTime(value: string | undefined): string | null {
+const METER_SEGMENTS = 10;
+
+function formatUtc(value: string | undefined): string | null {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: "UTC",
-    timeZoneName: "short",
-  }).format(date);
+  return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short" }).format(date);
 }
 
-export function SoundscapePanel({ city, weather, generatedAt, dataMessage }: Props) {
-  const recipe = useMemo(() => createSoundRecipe(city.id, weather), [city.id, weather]);
-  const engineRef = useRef<SoundscapeEngine | null>(null);
-  const [playing, setPlaying] = useState(false);
+/** Re-render once a minute so local-time moods (rush hour, golden hour) stay current. */
+function useMinuteClock(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+  return now;
+}
+
+const noSubscription = () => () => {};
+const labFromUrl = () => process.env.NODE_ENV !== "production" || new URLSearchParams(window.location.search).has("lab");
+
+/** The mood lab shows in development, or anywhere with ?lab in the URL. */
+function useLabEnabled(): boolean {
+  return useSyncExternalStore(noSubscription, labFromUrl, () => false);
+}
+
+function Meter({ label, value }: { label: string; value: number }) {
+  const lit = Math.round(Math.min(1, Math.max(0, value)) * METER_SEGMENTS);
+  return (
+    <div className="flex items-center gap-2" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)}>
+      <span className="w-[4.5rem] shrink-0 text-[11px] text-slate-400">{label}</span>
+      <span className="flex flex-1 gap-[3px]" aria-hidden="true">
+        {Array.from({ length: METER_SEGMENTS }, (_, i) => (
+          <i key={i} className={`h-2.5 flex-1 ${i < lit ? "bg-cyan-300" : "bg-slate-800"}`} style={i < lit ? { opacity: 0.45 + (i / METER_SEGMENTS) * 0.55 } : undefined} />
+        ))}
+      </span>
+    </div>
+  );
+}
+
+export function SoundscapePanel({ city, weather, air, generatedAt, dataMessage }: Props) {
+  const engine = getSoundEngine();
+  const playing = useSyncExternalStore(engine.subscribe, engine.isPlaying, () => false);
+  const now = useMinuteClock();
+  const lab = useLabEnabled();
+  const [overrides, setOverrides] = useState<RecipeOverrides>({});
   const [busy, setBusy] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
 
-  useEffect(() => () => {
-    const engine = engineRef.current;
-    engineRef.current = null;
-    if (engine) void engine.stop();
-  }, []);
+  const recipe = useMemo(() => createSoundRecipe(city, weather, air, now, overrides), [city, weather, air, now, overrides]);
+
+  // Crossfade when the music itself changes (city, mood, biome, tempo), not on every clock tick.
+  const signature = `${recipe.cityId}|${recipe.mood.id}|${recipe.biome}|${recipe.tempo}|${recipe.grit.toFixed(1)}|${recipe.wetness.toFixed(1)}`;
+  useEffect(() => {
+    if (engine.isPlaying()) void engine.play(recipe).catch(() => undefined);
+    // recipe is captured through signature on purpose
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature]);
 
   const togglePlayback = async () => {
     setAudioError(null);
-    if (engineRef.current) {
-      setBusy(true);
-      const engine = engineRef.current;
-      engineRef.current = null;
-      await engine.stop();
-      setPlaying(false);
-      setBusy(false);
-      return;
-    }
-
     setBusy(true);
-    const engine = new SoundscapeEngine(recipe);
-    engineRef.current = engine;
     try {
-      await engine.start();
-      setPlaying(true);
+      if (playing) await engine.stop();
+      else await engine.play(recipe);
     } catch (error) {
-      engineRef.current = null;
-      await engine.stop();
-      setAudioError(error instanceof Error ? error.message : "Could not start audio.");
+      setAudioError(error instanceof Error ? error.message : "Audio could not start in this browser.");
     } finally {
       setBusy(false);
     }
   };
 
-  const observedAt = formatTime(weather?.time);
-  const updatedAt = formatTime(generatedAt);
+  const observedAt = formatUtc(weather?.time);
+  const updatedAt = formatUtc(generatedAt);
+  const { biomeProfile, density } = recipe;
 
   return (
     <section
       aria-label={`Soundscape for ${city.name}`}
-      className="w-full max-w-sm rounded-2xl border border-slate-700/80 bg-slate-950/85 p-4 text-slate-100 shadow-2xl backdrop-blur-xl sm:p-5"
+      className="max-h-[calc(100dvh-6rem)] w-full overflow-y-auto rounded-2xl border border-slate-700/80 bg-slate-950/90 p-4 text-slate-100 shadow-2xl backdrop-blur-xl sm:w-[23rem] sm:p-5"
     >
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-cyan-300/80">City soundscape</p>
-          <h1 className="mt-1 truncate text-lg font-semibold tracking-tight">
-            {city.name}<span className="font-normal text-slate-400">, {city.country}</span>
-          </h1>
-          <p className="mt-1 text-sm capitalize text-slate-300">
-            {weather?.condition ?? "Weather unavailable"}
-            {weather ? <span className="text-slate-500"> · </span> : null}
-            <span className="text-cyan-100">{recipe.mood}</span>
-          </p>
-        </div>
-        <div className="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-cyan-400/25 bg-cyan-400/10 text-cyan-200" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" className="h-5 w-5">
-            <path d="M4 13h3l2-7 4 13 2-6h5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </div>
+      <div className="flex items-baseline justify-between gap-3">
+        <h1 className="truncate text-sm font-semibold text-slate-200">
+          {city.name}
+          <span className="font-normal text-slate-500">, {city.country}</span>
+        </h1>
+        <span className="shrink-0 text-[11px] tabular-nums text-slate-400">{recipe.localTime} local</span>
       </div>
 
-      <div className="mt-4 flex flex-wrap gap-1.5" aria-label="Sound layers">
-        {recipe.layers.map((layer) => (
-          <span key={layer} className="rounded-full border border-slate-700/80 bg-slate-900/80 px-2.5 py-1 text-[10px] text-slate-300">
-            {layer}
-          </span>
-        ))}
+      <p className="mt-3 text-[28px] font-semibold leading-none tracking-tight text-cyan-100">{recipe.mood.name}</p>
+      <p className="mt-2 text-xs text-slate-300">
+        {recipe.mood.style}
+        <span className="text-slate-500"> / </span>
+        <span className="tabular-nums">{recipe.tempo} BPM</span>
+        <span className="text-slate-500"> / </span>
+        <span title={recipe.key.name}>
+          {recipe.key.camelot} {recipe.key.name}
+        </span>
+      </p>
+
+      <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+        <span className="rounded-md bg-emerald-400/15 px-2 py-1 text-emerald-200" title={biomeProfile.description}>
+          {biomeProfile.label}
+        </span>
+        <span className="rounded-md bg-amber-300/15 px-2 py-1 text-amber-100">{density.label}</span>
+        {recipe.coastal ? <span className="rounded-md bg-sky-400/15 px-2 py-1 text-sky-200">Coastal</span> : null}
+        <span className="rounded-md bg-slate-800 px-2 py-1 text-slate-300">{weather?.condition ?? "No live weather"}</span>
       </div>
+
+      <div className="mt-4 space-y-1.5">
+        <Meter label="Energy" value={recipe.energy} />
+        <Meter label="Brightness" value={recipe.brightness} />
+        <Meter label="Grit" value={recipe.grit} />
+        <Meter label="Wetness" value={recipe.wetness} />
+        <Meter label="Crowd" value={recipe.crowd} />
+      </div>
+
+      <div className="mt-4 border-t border-slate-800 pt-3">
+        <p className="text-[11px] font-medium text-slate-400">Why it sounds like this</p>
+        <ul className="mt-1.5 space-y-1 text-xs text-slate-300">
+          {recipe.reasons.map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
+        <p className="mt-2 text-[11px] text-slate-500">Playing: {recipe.layers.join(", ")}</p>
+      </div>
+
+      {lab ? (
+        <div className="mt-3 grid grid-cols-2 gap-2 border-t border-dashed border-slate-700 pt-3 text-[11px]">
+          <label className="flex flex-col gap-1 text-slate-400">
+            Try a mood
+            <select
+              className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100"
+              value={overrides.moodId ?? ""}
+              onChange={(e) => setOverrides((o) => ({ ...o, moodId: e.target.value || undefined }))}
+            >
+              <option value="">Live ({recipe.mood.name})</option>
+              {MOODS.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} · {m.bpm}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-slate-400">
+            Try a biome
+            <select
+              className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100"
+              value={overrides.biome ?? ""}
+              onChange={(e) => setOverrides((o) => ({ ...o, biome: (e.target.value || undefined) as Biome | undefined }))}
+            >
+              <option value="">Live ({biomeProfile.label})</option>
+              {(Object.keys(BIOMES) as Biome[]).map((b) => (
+                <option key={b} value={b}>
+                  {BIOMES[b].label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      ) : null}
 
       <div className="mt-4 flex items-center justify-between gap-3">
-        <div className="text-[11px] leading-5 text-slate-400">
-          <p>{recipe.tempo} BPM · {recipe.scale} · {Math.round(recipe.density * 100)}% activity</p>
-          <p>
-            {observedAt ? `Observed ${observedAt}` : "Using a neutral sound recipe"}
-            {updatedAt ? ` · updated ${updatedAt}` : ""}
-          </p>
-        </div>
+        <p className="text-[11px] leading-4 text-slate-500">
+          {observedAt ? `Observed ${observedAt}` : "No live observation"}
+          {updatedAt ? <><br />Feed updated {updatedAt}</> : null}
+        </p>
         <button
           type="button"
           onClick={togglePlayback}
           disabled={busy}
           aria-pressed={playing}
-          className="inline-flex shrink-0 items-center gap-2 rounded-full bg-cyan-300 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-cyan-200 disabled:cursor-wait disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200"
+          className="inline-flex shrink-0 items-center gap-2 rounded-full bg-cyan-300 px-5 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-cyan-200 disabled:cursor-wait disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200"
         >
-          {playing ? (
-            <>
-              <span aria-hidden="true" className="flex h-3 w-3 items-center justify-center gap-0.5"><i className="h-3 w-1 rounded bg-current" /><i className="h-3 w-1 rounded bg-current" /></span>
-              Stop
-            </>
-          ) : (
-            <>
-              <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" className="h-3 w-3"><path d="M4.5 2.8c0-.7.8-1.1 1.4-.7l7 5.2a.9.9 0 0 1 0 1.4l-7 5.2c-.6.4-1.4 0-1.4-.7V2.8Z" /></svg>
-              Listen
-            </>
-          )}
+          {busy && !playing ? "Loading sounds…" : playing ? "Stop" : "Listen"}
         </button>
       </div>
 
-      <p className="mt-3 min-h-4 text-[10px] text-slate-500" aria-live="polite">
-        {audioError ?? dataMessage ?? "Weather-inspired, generated locally in your browser."}
+      <p className="mt-2 min-h-4 text-[11px] text-slate-500" aria-live="polite">
+        {audioError ?? dataMessage ?? "Generated live in your browser from this city's conditions."}
       </p>
     </section>
   );
