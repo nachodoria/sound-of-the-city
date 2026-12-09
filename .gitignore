@@ -40,3 +40,10 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 /.amplify/
+
+#Credentials
+
+#Apple DS
+*.DS_Store
+*.gitignore.swp
+

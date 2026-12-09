@@ -3,6 +3,7 @@ attribute float state;
 uniform vec3 uSun;
 uniform float uTime;
 uniform float uScale;
+uniform float uZoom;  // the selected city shows a pin instead of a ring while zoomed in
 varying float vState;
 varying float vNight;
 varying float vSize;
@@ -15,4 +16,5 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   // hide markers on the far side and right at the rim
   if ((modelViewMatrix * vec4(position, 0.0)).z < 0.12) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  if (state > 1.5 && uZoom > 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }
