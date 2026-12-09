@@ -1,0 +1,25 @@
+{
+  "name": "sound-of-the-city-infra",
+  "private": true,
+  "description": "The world data job: an hourly Lambda that collects city conditions and writes world.json to S3.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "world:local": "tsx scripts/run-local.ts",
+    "synth": "cdk synth --strict",
+    "diff": "cdk diff",
+    "deploy": "cdk deploy"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "^2.278.0",
+    "constructs": "^10.8.1"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-s3": "^3.1188.0",
+    "@types/aws-lambda": "^8.10.164",
+    "@types/node": "^22.20.7",
+    "aws-cdk": "^2.1149.0",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}

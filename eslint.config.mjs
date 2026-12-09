@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // AWS infrastructure is its own package (infra/) with its own tooling
+    "infra/**",
   ]),
 ]);
 
