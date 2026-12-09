@@ -1,11 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import type { Biome, City } from "@/components/planet/types";
-import { BIOMES } from "@/components/soundscape/biomes";
+import type { City } from "@/components/planet/types";
 import { getSoundEngine } from "@/components/soundscape/engine";
-import { MOODS } from "@/components/soundscape/moods";
-import { createSoundRecipe, type AirInput, type RecipeOverrides, type WeatherInput } from "@/components/soundscape/recipe";
+import { createSoundRecipe, type AirInput, type WeatherInput } from "@/components/soundscape/recipe";
 
 type Weather = WeatherInput & { time: string };
 
@@ -36,14 +34,6 @@ function useMinuteClock(): Date {
   return now;
 }
 
-const noSubscription = () => () => {};
-const labFromUrl = () => process.env.NODE_ENV !== "production" || new URLSearchParams(window.location.search).has("lab");
-
-/** The mood lab shows in development, or anywhere with ?lab in the URL. */
-function useLabEnabled(): boolean {
-  return useSyncExternalStore(noSubscription, labFromUrl, () => false);
-}
-
 function Meter({ label, value }: { label: string; value: number }) {
   const lit = Math.round(Math.min(1, Math.max(0, value)) * METER_SEGMENTS);
   return (
@@ -62,12 +52,10 @@ export function SoundscapePanel({ city, weather, air, generatedAt, dataMessage }
   const engine = getSoundEngine();
   const playing = useSyncExternalStore(engine.subscribe, engine.isPlaying, () => false);
   const now = useMinuteClock();
-  const lab = useLabEnabled();
-  const [overrides, setOverrides] = useState<RecipeOverrides>({});
   const [busy, setBusy] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
 
-  const recipe = useMemo(() => createSoundRecipe(city, weather, air, now, overrides), [city, weather, air, now, overrides]);
+  const recipe = useMemo(() => createSoundRecipe(city, weather, air, now), [city, weather, air, now]);
 
   // Crossfade when the music itself changes (city, mood, biome, tempo), not on every clock tick.
   const signature = `${recipe.cityId}|${recipe.mood.id}|${recipe.biome}|${recipe.tempo}|${recipe.grit.toFixed(1)}|${recipe.wetness.toFixed(1)}`;
@@ -144,41 +132,6 @@ export function SoundscapePanel({ city, weather, air, generatedAt, dataMessage }
         </ul>
         <p className="mt-2 text-[11px] text-slate-500">Playing: {recipe.layers.join(", ")}</p>
       </div>
-
-      {lab ? (
-        <div className="mt-3 grid grid-cols-2 gap-2 border-t border-dashed border-slate-700 pt-3 text-[11px]">
-          <label className="flex flex-col gap-1 text-slate-400">
-            Try a mood
-            <select
-              className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100"
-              value={overrides.moodId ?? ""}
-              onChange={(e) => setOverrides((o) => ({ ...o, moodId: e.target.value || undefined }))}
-            >
-              <option value="">Live ({recipe.mood.name})</option>
-              {MOODS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} · {m.bpm}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-slate-400">
-            Try a biome
-            <select
-              className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100"
-              value={overrides.biome ?? ""}
-              onChange={(e) => setOverrides((o) => ({ ...o, biome: (e.target.value || undefined) as Biome | undefined }))}
-            >
-              <option value="">Live ({biomeProfile.label})</option>
-              {(Object.keys(BIOMES) as Biome[]).map((b) => (
-                <option key={b} value={b}>
-                  {BIOMES[b].label}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      ) : null}
 
       <div className="mt-4 flex items-center justify-between gap-3">
         <p className="text-[11px] leading-4 text-slate-500">
