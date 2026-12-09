@@ -12,6 +12,9 @@ export type { City, Country, PlanetPoint, PixelPlanet, PixelPlanetOptions } from
 
 const DEG = Math.PI / 180;
 
+
+/** Auto-spin speed while a city is hovered, relative to normal. */
+const HOVER_SPIN_SCALE = 0.5;
 /**
  * A pixel-art Earth whose day and night follow the real sun. Drag to spin it; pick a city to zoom down to its
  * horizon. This wires the pieces together: assets, layers, camera moves, picking, the name tag and the render loop.
@@ -37,6 +40,7 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
   let markerGeo: THREE.BufferGeometry | null = null;
   let cities: City[] = [], cityPos = new Float32Array(0), cityState = new Float32Array(0);
   let offsetMin = 0, hoveredKey = "", hoverCity = -1, selCity = -1, pendingSelect: string | null | undefined;
+  let spinScale = 1;
   const s0 = subsolarPoint(new Date());
   const cam: CameraState = { yaw: (s0.lon + 72) * DEG, pitch: -0.35, zoom: 0 }; // open on the terminator
   const flights = createFlights(cam, u.pin.uShow, reduceMotion);
@@ -214,7 +218,9 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
       vYaw *= 0.93; vPitch *= 0.93;
       // Spin slowly on the globe view only: while a city is selected or zoomed in, the planet holds still
       const idle = selCity < 0 && cam.zoom === 0 && !flights.active;
-      if ((opts.autoSpin ?? true) && !reduceMotion && idle && t - lastInteract > 2500) cam.yaw -= dt * 0.08;
+      // Hovering a city (its sound previewing) eases the spin to half speed so the city stays under the cursor
+      spinScale += ((hoverCity >= 0 ? HOVER_SPIN_SCALE : 1) - spinScale) * Math.min(1, dt * 4);
+      if ((opts.autoSpin ?? true) && !reduceMotion && idle && t - lastInteract > 2500) cam.yaw -= dt * 0.08 * spinScale;
     }
     u.uTime.value = reduceMotion ? 0 : (t - t0) / 1000;
     draw();

@@ -267,7 +267,9 @@ class Scene {
     this.crackle?.connect(out);
   }
 
-  start(atTransport: ToneLib.Unit.Time) {
+  /** Start on the beat. A preview jumps straight to the groove instead of the 8-bar intro. */
+  start(atTransport: ToneLib.Unit.Time, skipIntro = false) {
+    if (skipIntro) this.step = 8 * 16;
     this.loop.start(atTransport);
   }
 
@@ -428,16 +430,34 @@ class Scene {
 
 type Listener = () => void;
 
-/** The app's one sound engine. Tone.js loads on the first Listen, and city changes crossfade. */
+/** "preview" is the quiet, distant hover sound; "full" is the selected city's soundtrack. */
+export type Level = "preview" | "full";
+
+const LEVELS: Record<Level, { gain: number; cutoff: number; ramp: number }> = {
+  preview: { gain: 0.6, cutoff: 2600, ramp: 0.35 },
+  full: { gain: 0.85, cutoff: 20000, ramp: 1.8 },
+};
+
+/** Changes that are worth a crossfade; anything else keeps the current scene. */
+export function recipeSignature(r: SoundRecipe): string {
+  return `${r.cityId}|${r.mood.id}|${r.biome}|${r.tempo}|${r.grit.toFixed(1)}|${r.wetness.toFixed(1)}`;
+}
+
+/** The app's one sound engine. Tone.js loads on the first user gesture; city changes crossfade. */
 class SoundEngine {
   private T: Tone | null = null;
   private master: ToneLib.Gain | null = null;
+  private distance: ToneLib.Filter | null = null;
   private scene: Scene | null = null;
+  private sceneSignature: string | null = null;
   private fadingOut = new Set<Scene>();
-  private playing = false;
+  private level: Level | null = null;
   private listeners = new Set<Listener>();
+  private version = 0;
 
-  isPlaying = () => this.playing;
+  /** True only for the full soundtrack (a hover preview is not "playing"). */
+  isPlaying = () => this.level === "full";
+  isUnlocked = () => this.module !== null && this.module.getContext().state === "running";
 
   subscribe = (listener: Listener) => {
     this.listeners.add(listener);
@@ -450,70 +470,129 @@ class SoundEngine {
     for (const listener of this.listeners) listener();
   }
 
-  private async load(): Promise<Tone> {
-    if (this.T) return this.T;
-    const T = await import("tone");
-    await T.start();
-    const limiter = new T.Limiter(-1).toDestination();
-    const compressor = new T.Compressor({ threshold: -18, ratio: 3, attack: 0.02, release: 0.25 }).connect(limiter);
-    this.master = new T.Gain(0.85).connect(compressor);
-    if (process.env.NODE_ENV !== "production") {
-      // Dev-only level probe for automated checks: window.__soundLevel() → dB.
-      const meter = new T.Meter({ smoothing: 0.3 });
-      limiter.connect(meter);
-      (window as unknown as { __soundLevel?: () => number }).__soundLevel = () => meter.getValue() as number;
-    }
-    T.getTransport().swingSubdivision = "16n";
+  private module: Tone | null = null;
+  private moduleLoading: Promise<Tone> | null = null;
+
+  /** Download Tone.js and build the master chain without starting audio. Safe to call early (no gesture needed). */
+  preload(): Promise<Tone> {
+    this.moduleLoading ??= import("tone").then((T) => {
+      this.module = T;
+      const limiter = new T.Limiter(-1).toDestination();
+      const compressor = new T.Compressor({ threshold: -18, ratio: 3, attack: 0.02, release: 0.25 }).connect(limiter);
+      this.distance = new T.Filter(20000, "lowpass").connect(compressor);
+      this.master = new T.Gain(0).connect(this.distance);
+      if (process.env.NODE_ENV !== "production") {
+        // Dev-only probes for automated checks.
+        const meter = new T.Meter({ smoothing: 0.3 });
+        limiter.connect(meter);
+        const probe = window as unknown as { __soundLevel?: () => number; __soundState?: () => object };
+        probe.__soundLevel = () => meter.getValue() as number;
+        probe.__soundState = () => ({ level: this.level, signature: this.sceneSignature, scenes: this.fadingOut.size + (this.scene ? 1 : 0), context: T.getContext().state });
+      }
+      T.getTransport().swingSubdivision = "16n";
+      // Tell subscribers when the browser lets audio run (or suspends it again).
+      T.getContext().rawContext.addEventListener("statechange", () => this.emit());
+      this.emit();
+      return T;
+    });
+    this.moduleLoading.catch(() => {
+      this.moduleLoading = null;
+    });
+    return this.moduleLoading;
+  }
+
+  /**
+   * Start audio. Browsers only allow this inside a click, tap or key press, and some (Safari) only in the
+   * handler's own call stack, so when Tone.js is already loaded the context is resumed before any await.
+   * Every gesture tries again until the context is running.
+   */
+  async unlock(): Promise<Tone> {
+    const resumed = this.module?.start();
+    const T = await this.preload();
+    await (resumed ?? T.start());
     this.T = T;
+    this.emit();
     return T;
   }
 
-  /** Start playing a recipe, or crossfade to it if something is already playing. */
-  async play(recipe: SoundRecipe): Promise<void> {
-    const T = await this.load();
-    const transport = T.getTransport();
-    const scene = new Scene(T, recipe, this.master!);
-    transport.swing = Math.min(0.5, recipe.groove.swing * recipe.density.swingScale);
+  private applyLevel(level: Level) {
+    const T = this.T!;
+    const { gain, cutoff, ramp } = LEVELS[level];
+    this.master!.gain.cancelScheduledValues(T.now());
+    this.master!.gain.rampTo(gain, ramp);
+    this.distance!.frequency.cancelScheduledValues(T.now());
+    this.distance!.frequency.rampTo(cutoff, ramp);
+  }
 
-    const previous = this.scene;
-    this.scene = scene;
-    if (previous && this.playing) {
-      transport.bpm.rampTo(recipe.tempo, CROSSFADE_SECONDS);
-      scene.start("@4n");
-      scene.fade(1, CROSSFADE_SECONDS);
-      previous.fade(0, CROSSFADE_SECONDS);
-      this.fadingOut.add(previous);
-      window.setTimeout(() => {
-        previous.dispose();
-        this.fadingOut.delete(previous);
-      }, (CROSSFADE_SECONDS + 0.5) * 1000);
-    } else {
-      previous?.dispose();
-      transport.stop();
-      transport.cancel();
-      transport.position = 0;
-      transport.bpm.value = recipe.tempo;
-      this.master!.gain.cancelScheduledValues(T.now());
-      this.master!.gain.value = 0.85;
-      scene.start(0);
-      scene.fade(1, 1.5);
-      transport.start("+0.1");
+  /** Hover preview: quiet and distant. Does nothing until audio is unlocked, and never interrupts a full soundtrack. */
+  async preview(recipe: SoundRecipe): Promise<void> {
+    if (!this.isUnlocked() || this.level === "full") return;
+    await this.play(recipe, "preview");
+  }
+
+  /** Fade out a hover preview (a full soundtrack keeps playing). */
+  async endPreview(): Promise<void> {
+    if (this.level !== "preview") return;
+    await this.stop();
+  }
+
+  /** Play a recipe at a level, crossfading from whatever is playing. The same music just changes volume. */
+  async play(recipe: SoundRecipe, level: Level = "full"): Promise<void> {
+    const T = await this.unlock();
+    const version = ++this.version;
+    const transport = T.getTransport();
+    const signature = recipeSignature(recipe);
+    const wasSounding = this.level !== null && this.scene !== null;
+    const fade = level === "preview" ? 1.5 : CROSSFADE_SECONDS;
+    const skipIntro = level === "preview";
+
+    if (!(wasSounding && signature === this.sceneSignature)) {
+      const scene = new Scene(T, recipe, this.master!);
+      transport.swing = Math.min(0.5, recipe.groove.swing * recipe.density.swingScale);
+      const previous = this.scene;
+      this.scene = scene;
+      this.sceneSignature = signature;
+      if (previous && wasSounding) {
+        transport.bpm.rampTo(recipe.tempo, fade);
+        scene.start("@4n", skipIntro);
+        scene.fade(1, fade);
+        previous.fade(0, fade);
+        this.fadingOut.add(previous);
+        window.setTimeout(() => {
+          previous.dispose();
+          this.fadingOut.delete(previous);
+        }, (fade + 0.5) * 1000);
+      } else {
+        previous?.dispose();
+        transport.stop();
+        transport.cancel();
+        transport.position = 0;
+        transport.bpm.value = recipe.tempo;
+        scene.start(0, skipIntro);
+        scene.fade(1, skipIntro ? 0.3 : 1.2);
+        transport.start("+0.1");
+      }
     }
-    this.playing = true;
+    if (version !== this.version) return;
+    this.level = level;
+    this.applyLevel(level);
     this.emit();
   }
 
   async stop(): Promise<void> {
     const T = this.T;
-    if (!T || !this.playing) return;
-    this.playing = false;
+    if (!T || this.level === null) return;
+    const version = ++this.version;
+    this.level = null;
     this.emit();
+    this.master!.gain.cancelScheduledValues(T.now());
     this.master!.gain.rampTo(0, STOP_FADE_SECONDS);
     await new Promise((resolve) => window.setTimeout(resolve, STOP_FADE_SECONDS * 1000 + 100));
-    if (this.playing) return; // restarted during the fade
+    if (version !== this.version) return; // something started playing during the fade
     T.getTransport().stop();
     this.scene?.dispose();
     this.scene = null;
+    this.sceneSignature = null;
     for (const scene of this.fadingOut) scene.dispose();
     this.fadingOut.clear();
   }

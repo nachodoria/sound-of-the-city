@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { City } from "@/components/planet/types";
-import { getSoundEngine } from "@/components/soundscape/engine";
+import { getSoundEngine, recipeSignature } from "@/components/soundscape/engine";
 import { createSoundRecipe, type AirInput, type WeatherInput } from "@/components/soundscape/recipe";
 
 type Weather = WeatherInput & { time: string };
@@ -57,10 +57,19 @@ export function SoundscapePanel({ city, weather, air, generatedAt, dataMessage }
 
   const recipe = useMemo(() => createSoundRecipe(city, weather, air, now), [city, weather, air, now]);
 
-  // Crossfade when the music itself changes (city, mood, biome, tempo), not on every clock tick.
-  const signature = `${recipe.cityId}|${recipe.mood.id}|${recipe.biome}|${recipe.tempo}|${recipe.grit.toFixed(1)}|${recipe.wetness.toFixed(1)}`;
+  // Selecting a city turns its music up to full (from the hover preview, if one was playing).
+  // After that, only real changes in the music crossfade, and a Stop is respected until the city changes.
+  const signature = recipeSignature(recipe);
+  const startedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (engine.isPlaying()) void engine.play(recipe).catch(() => undefined);
+    if (startedFor.current !== recipe.cityId) {
+      startedFor.current = recipe.cityId;
+      void engine.play(recipe, "full").catch((error: unknown) => {
+        setAudioError(error instanceof Error ? error.message : "Audio could not start in this browser.");
+      });
+    } else if (engine.isPlaying()) {
+      void engine.play(recipe, "full").catch(() => undefined);
+    }
     // recipe is captured through signature on purpose
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature]);
