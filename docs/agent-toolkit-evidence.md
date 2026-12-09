@@ -49,6 +49,7 @@ Each entry: date, what we built, and which part of the skill guided it.
 | 2026-12-09 | Picked the deploy region: the new Amplify is not offered in ca-central-1, so the app goes to us-east-1 | `references/getting-started.md` (credentials and region, `app list`) |
 | 2026-12-09 | Picked Amplify Gen 3 (`aws amplifygen3`) over Gen 2 | `SKILL.md` "Gen 3 or Gen 2: Decide First" |
 | 2026-12-09 | Scaffolded Next.js and ran `aws amplifygen3 local init`, which wrote `amplify.jsonc` with the Next.js adapter build | `references/getting-started.md`, `references/backend-local-setup.md` |
+| 2026-12-09 | Put the hourly world data job (Lambda + EventBridge Scheduler + S3) in its own CDK stack in `infra/`, because Gen 3 has no cron, functions or storage. The skill points scheduled jobs outside the backend. Deployed `SoundOfTheCityWorldData` to us-east-1 (commit 96bcb71) | `references/backend-available.md` ("Not available": cron or scheduled jobs, file storage) |
 
 Add a row whenever the skill shapes a decision or a command (backend, auth,
 migrations, deploys, integrations), and reference the commit or PR.
