@@ -1,28 +1,110 @@
 "use client";
 
-import { useState } from "react";
-import { PixelPlanet } from "@/components/planet/PixelPlanet";
+import { useEffect, useMemo, useState } from "react";
+import { PixelPlanet, type City } from "@/components/planet/PixelPlanet";
 import { CitySearch } from "@/components/CitySearch";
+import { SoundscapePanel } from "@/components/SoundscapePanel";
+import citiesData from "@/public/planet/data/cities.json";
+
+const cities = citiesData as City[];
+const worldDataUrl = process.env.NEXT_PUBLIC_WORLD_DATA_URL || "/world.json";
+
+type Weather = {
+  time: string;
+  condition: string;
+  code: number;
+  isDay: boolean;
+  temperatureC: number;
+  cloudCover: number;
+  precipitationMm: number;
+  snowfallCm: number;
+  windKmh: number;
+  gustKmh: number;
+};
+
+type WorldData = {
+  version: 1;
+  generatedAt: string;
+  places: Record<string, { weather: Weather | null }>;
+};
+
+function isWorldData(value: unknown): value is WorldData {
+  if (!value || typeof value !== "object") return false;
+  const data = value as Partial<WorldData>;
+  return data.version === 1 && typeof data.generatedAt === "string" && !!data.places && typeof data.places === "object";
+}
 
 export default function Home() {
   const [selectedCityId, setSelectedCityId] = useState<string | null>(null);
+  const [world, setWorld] = useState<WorldData | null>(null);
+  const [worldStatus, setWorldStatus] = useState<"loading" | "ready" | "error">("loading");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(worldDataUrl, { signal: controller.signal, cache: "no-store" })
+      .then((response) => {
+        if (!response.ok) throw new Error(`Weather feed returned ${response.status}`);
+        return response.json() as Promise<unknown>;
+      })
+      .then((data) => {
+        if (!isWorldData(data)) throw new Error("Weather feed has an unsupported format");
+        setWorld(data);
+        setWorldStatus("ready");
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        console.warn("Could not load city weather", error);
+        setWorldStatus("error");
+      });
+    return () => controller.abort();
+  }, []);
+
+  const selectedCity = useMemo(
+    () => cities.find((city) => city.id === selectedCityId) ?? null,
+    [selectedCityId],
+  );
+  const selectedWeather = selectedCityId ? world?.places[selectedCityId]?.weather ?? null : null;
+
+  let dataMessage: string | undefined;
+  if (worldStatus === "loading") {
+    dataMessage = "Loading current weather…";
+  } else if (worldStatus === "error") {
+    dataMessage = "Weather feed unavailable; playing a neutral soundscape. Configure NEXT_PUBLIC_WORLD_DATA_URL to connect it.";
+  } else if (!selectedWeather) {
+    dataMessage = "No current weather for this place; using a neutral soundscape.";
+  }
 
   return (
-    <div className="fixed inset-0 bg-[#05060f] overflow-hidden select-none">
-      {/* Floating Search Bar */}
-      <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 w-full max-w-md px-4">
+    <div className="fixed inset-0 overflow-hidden bg-[#05060f] select-none">
+      <div className="absolute left-1/2 top-4 z-20 w-full max-w-md -translate-x-1/2 px-4">
         <CitySearch
           selectedCityId={selectedCityId}
-          onSelectCity={(cityId) => setSelectedCityId(cityId)}
+          onSelectCity={setSelectedCityId}
         />
       </div>
 
-      {/* 3D Pixel Planet */}
       <PixelPlanet
         className="h-full w-full"
         selectedCityId={selectedCityId}
-        onSelect={(p) => setSelectedCityId(p.city.id)}
+        onSelect={(point) => setSelectedCityId(point.city.id)}
+        onDeselect={() => setSelectedCityId(null)}
       />
+
+      {selectedCity ? (
+        <div className="absolute bottom-4 left-4 z-20 w-[calc(100%-2rem)] sm:bottom-6 sm:left-6 sm:w-auto">
+          <SoundscapePanel
+            key={selectedCity.id}
+            city={selectedCity}
+            weather={selectedWeather}
+            generatedAt={world?.generatedAt}
+            dataMessage={dataMessage}
+          />
+        </div>
+      ) : (
+        <p className="pointer-events-none absolute bottom-6 left-1/2 z-10 -translate-x-1/2 rounded-full border border-slate-700/70 bg-slate-950/70 px-4 py-2 text-center text-xs text-slate-300 backdrop-blur-md">
+          Select a city to see and hear its current conditions
+        </p>
+      )}
     </div>
   );
 }

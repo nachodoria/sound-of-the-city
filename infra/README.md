@@ -34,6 +34,16 @@ npm run diff             # see what will change
 npm run deploy
 ```
 
+The stack keeps the S3 bucket private and creates a CloudFront distribution with origin access control for browser reads. After deployment, copy the `WorldDataUrl` output into the app's `.env.local`:
+
+```bash
+cd ..
+cp .env.example .env.local
+# Set NEXT_PUBLIC_WORLD_DATA_URL to the deployed WorldDataUrl value.
+```
+
+Because `NEXT_PUBLIC_*` values are included at build time, set this before running `npm run dev` or building the app. The data URL is refreshed hourly and served through CloudFront.
+
 To run the job right away instead of waiting for the hour, use the function name the deploy printed:
 
 ```bash

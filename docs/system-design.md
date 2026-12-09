@@ -32,7 +32,7 @@ flowchart LR
   world -->|recipe| sound
 ```
 
-## Update flow (every 15 minutes, no user involved)
+## Update flow (every hour, no user involved)
 
 1. The Lambda fetches weather, air quality, transit and traffic for every mapped place.
 2. The AI agent reads each place's results and returns a sound recipe: mood, tempo, key, instruments, intensity.

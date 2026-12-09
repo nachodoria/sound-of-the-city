@@ -1,6 +1,8 @@
 import * as path from "node:path";
 import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
 import * as s3 from "aws-cdk-lib/aws-s3";
+import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
+import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import { NodejsFunction, OutputFormat } from "aws-cdk-lib/aws-lambda-nodejs";
@@ -25,6 +27,24 @@ export class WorldDataStack extends Stack {
       enforceSSL: true,
       objectOwnership: s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
       removalPolicy: RemovalPolicy.RETAIN, // keep the data if the stack is ever deleted
+    });
+
+    const worldDataCors = new cloudfront.ResponseHeadersPolicy(this, "WorldDataCors", {
+      corsBehavior: {
+        accessControlAllowCredentials: false,
+        accessControlAllowHeaders: ["*"],
+        accessControlAllowMethods: ["GET", "HEAD"],
+        accessControlAllowOrigins: ["*"],
+        originOverride: true,
+      },
+    });
+    const distribution = new cloudfront.Distribution(this, "WorldDataDistribution", {
+      defaultBehavior: {
+        origin: origins.S3BucketOrigin.withOriginAccessControl(bucket),
+        viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+        responseHeadersPolicy: worldDataCors,
+      },
     });
 
     const fn = new NodejsFunction(this, "UpdateWorld", {
@@ -56,5 +76,6 @@ export class WorldDataStack extends Stack {
     new CfnOutput(this, "BucketName", { value: bucket.bucketName });
     new CfnOutput(this, "FunctionName", { value: fn.functionName });
     new CfnOutput(this, "WorldObject", { value: `s3://${bucket.bucketName}/${WORLD_KEY}` });
+    new CfnOutput(this, "WorldDataUrl", { value: `https://${distribution.distributionDomainName}/${WORLD_KEY}` });
   }
 }
