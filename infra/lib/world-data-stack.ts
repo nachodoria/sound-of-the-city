@@ -50,7 +50,7 @@ export class WorldDataStack extends Stack {
     const fn = new NodejsFunction(this, "UpdateWorld", {
       entry: path.join(__dirname, "..", "lambda", "world-data", "handler.ts"),
       handler: "handler",
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       architecture: lambda.Architecture.ARM_64,
       memorySize: 256,
       timeout: Duration.minutes(2),
