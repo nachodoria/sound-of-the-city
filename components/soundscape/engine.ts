@@ -1,8 +1,9 @@
 import type * as ToneLib from "tone";
-import type { LeadVoice, PercVoice } from "./biomes";
+import type { AccentVoice, GuestVoice } from "./cultures";
+import { PLACE_SHARE } from "./cultures";
 import { accent, hit } from "./grooves";
-import type { SoundRecipe } from "./recipe";
-import { chordMidi, degreeToMidi, midiToHz, PROGRESSIONS, SCALES } from "./theory";
+import type { LeadVoice, SoundRecipe } from "./recipe";
+import { chordMidi, degreeToMidi, midiToHz, PROGRESSIONS } from "./theory";
 
 type Tone = typeof ToneLib;
 type Disposable = { dispose(): unknown };
@@ -22,43 +23,82 @@ function rand(seed: number, n: number): number {
 
 const FOUR_ON_FLOOR = new Set(["techno", "minimal", "house", "disco", "afroHouse"]);
 
-function createLead(T: Tone, voice: LeadVoice): { synth: Mono; sustained: boolean; volume: number } {
+type Voice = { synth: Mono; sustained: boolean; volume: number };
+
+const pluck = (T: Tone, attackNoise: number, dampening: number, resonance: number, volume: number): Voice => ({
+  synth: new T.PluckSynth({ attackNoise, dampening, resonance }), sustained: false, volume,
+});
+const fm = (T: Tone, harmonicity: number, modulationIndex: number, decay: number, volume: number): Voice => ({
+  synth: new T.FMSynth({ harmonicity, modulationIndex, envelope: { attack: 0.001, decay, sustain: 0, release: decay * 0.6 }, modulationEnvelope: { attack: 0.001, decay: decay * 0.4, sustain: 0, release: 0.1 } }),
+  sustained: false, volume,
+});
+const tone = (T: Tone, type: string, attack: number, decay: number, sustain: number, volume: number, portamento = 0): Voice => ({
+  synth: new T.Synth({ portamento, oscillator: { type } as ToneLib.OmniOscillatorOptions, envelope: { attack, decay, sustain, release: Math.max(0.2, decay) } }),
+  sustained: sustain > 0.2, volume,
+});
+
+/** Melody voices: chosen by the mood, so by live data. */
+function createLead(T: Tone, voice: LeadVoice): Voice {
   switch (voice) {
-    case "marimba":
-      return { synth: new T.FMSynth({ harmonicity: 4.01, modulationIndex: 2, envelope: { attack: 0.001, decay: 0.5, sustain: 0, release: 0.3 }, modulationEnvelope: { attack: 0.001, decay: 0.15, sustain: 0, release: 0.1 } }), sustained: false, volume: -12 };
-    case "kalimba":
-      return { synth: new T.FMSynth({ harmonicity: 6.9, modulationIndex: 3, envelope: { attack: 0.001, decay: 0.8, sustain: 0, release: 0.4 }, modulationEnvelope: { attack: 0.001, decay: 0.1, sustain: 0, release: 0.1 } }), sustained: false, volume: -12 };
-    case "oud":
-      return { synth: new T.PluckSynth({ attackNoise: 1.6, dampening: 3800, resonance: 0.93 }), sustained: false, volume: -6 };
-    case "nylon":
-      return { synth: new T.PluckSynth({ attackNoise: 0.7, dampening: 2600, resonance: 0.96 }), sustained: false, volume: -6 };
-    case "feltPiano":
-      return { synth: new T.Synth({ oscillator: { type: "triangle" }, envelope: { attack: 0.006, decay: 1.4, sustain: 0.05, release: 1.2 } }), sustained: false, volume: -12 };
-    case "throat":
-      return { synth: new T.FMSynth({ harmonicity: 0.5, modulationIndex: 10, oscillator: { type: "sawtooth" }, envelope: { attack: 0.4, decay: 0.5, sustain: 0.7, release: 1.5 }, modulationEnvelope: { attack: 0.6, decay: 0.4, sustain: 0.8, release: 1 } }), sustained: true, volume: -22 };
-    case "glassBell":
-      return { synth: new T.FMSynth({ harmonicity: 5.07, modulationIndex: 6, envelope: { attack: 0.001, decay: 2.2, sustain: 0, release: 2 }, modulationEnvelope: { attack: 0.001, decay: 1.2, sustain: 0, release: 1 } }), sustained: false, volume: -16 };
-    case "glacier":
-      return { synth: new T.FMSynth({ harmonicity: 3.5, modulationIndex: 4, envelope: { attack: 0.08, decay: 4, sustain: 0, release: 4 }, modulationEnvelope: { attack: 0.05, decay: 3, sustain: 0, release: 2 } }), sustained: false, volume: -18 };
-    case "panFlute":
-      return { synth: new T.Synth({ oscillator: { type: "sine" }, envelope: { attack: 0.09, decay: 0.2, sustain: 0.7, release: 0.6 } }), sustained: true, volume: -12 };
-    case "steelDrum":
-      return { synth: new T.FMSynth({ harmonicity: 1.5, modulationIndex: 3.5, envelope: { attack: 0.001, decay: 0.7, sustain: 0, release: 0.4 }, modulationEnvelope: { attack: 0.002, decay: 0.3, sustain: 0, release: 0.2 } }), sustained: false, volume: -12 };
+    case "saw": return tone(T, "fatsawtooth", 0.005, 0.3, 0.3, -21);
+    case "mutedPluck": return pluck(T, 0.5, 1800, 0.85, -6);
+    case "glassBell": return fm(T, 5.07, 6, 2.2, -16);
+    case "ePiano": return fm(T, 1, 2.5, 1.2, -12);
+    case "breathy": return tone(T, "sine", 0.09, 0.2, 0.7, -12);
+    case "glacier": return fm(T, 3.5, 4, 4, -18);
+    case "vibes": return fm(T, 4, 1.2, 1.6, -12);
+    case "squarePluck": return tone(T, "square", 0.002, 0.18, 0, -21);
+    case "pluck": return tone(T, "triangle", 0.002, 0.35, 0, -11);
+    case "feltPiano": return tone(T, "triangle", 0.006, 1.4, 0.05, -12);
   }
 }
 
-const PERC: Record<PercVoice, { note?: string; octaves?: number; decay?: number; slap?: number; volume: number }> = {
-  logDrum: { note: "A2", octaves: 1.5, decay: 0.3, volume: -10 },
-  djembe: { note: "G3", octaves: 2, decay: 0.2, slap: 0.05, volume: -12 },
-  frameDrum: { note: "D2", octaves: 1.2, decay: 0.45, slap: 0.03, volume: -10 },
-  cajon: { note: "F2", octaves: 2, decay: 0.2, slap: 0.08, volume: -12 },
-  brush: { slap: 0.12, volume: -24 },
-  gallop: { note: "C3", octaves: 2, decay: 0.15, volume: -12 },
-  click: { note: "C6", octaves: 0.5, decay: 0.02, volume: -20 },
-  none: { volume: -60 },
-  highTom: { note: "A3", octaves: 1.5, decay: 0.18, volume: -12 },
-  bongo: { note: "E4", octaves: 1.5, decay: 0.12, volume: -12 },
+/** Guest voices: chosen by the city's culture, and kept to a small share of the song. */
+function createGuest(T: Tone, voice: GuestVoice): Voice {
+  switch (voice) {
+    case "kora": return pluck(T, 1, 4500, 0.97, -8);
+    case "mbira": return fm(T, 6.9, 3, 0.8, -14);
+    case "oud": return pluck(T, 1.6, 3800, 0.93, -8);
+    case "sitar": return pluck(T, 2.2, 5200, 0.985, -10);
+    case "koto": return pluck(T, 1.2, 4000, 0.95, -8);
+    case "gamelan": return fm(T, 2.76, 4, 1.5, -16);
+    case "dombra": return pluck(T, 1.4, 3000, 0.9, -8);
+    case "strings": return tone(T, "fatsawtooth", 0.4, 0.6, 0.7, -26);
+    case "flamencoGuitar": return pluck(T, 0.9, 3200, 0.96, -6);
+    case "accordion": return tone(T, "fatsquare", 0.05, 0.3, 0.7, -26);
+    case "charango": return pluck(T, 0.8, 5000, 0.95, -8);
+    case "steelPan": return fm(T, 1.5, 3.5, 0.7, -14);
+    case "slideGuitar": return tone(T, "triangle", 0.02, 0.6, 0.3, -14, 0.08);
+    case "ukulele": return pluck(T, 0.6, 3800, 0.9, -8);
+    case "bandoneon": return tone(T, "fatsawtooth", 0.08, 0.4, 0.7, -26);
+    case "tres": return pluck(T, 1, 4200, 0.94, -8);
+    case "brass": return tone(T, "sawtooth", 0.03, 0.2, 0.6, -22);
+    case "cityPopKeys": return fm(T, 2, 2, 0.9, -14);
+  }
+}
+
+const ACCENTS: Record<AccentVoice, { note?: string; octaves?: number; decay?: number; pitchDecay?: number; slap?: number; volume: number }> = {
+  bell: { note: "A5", octaves: 0.5, decay: 0.08, volume: -18 },
+  talkingDrum: { note: "A2", octaves: 2.5, decay: 0.3, pitchDecay: 0.1, volume: -12 },
+  darbuka: { note: "D3", octaves: 1.5, decay: 0.12, slap: 0.03, volume: -14 },
+  tabla: { note: "D4", octaves: 1, decay: 0.25, pitchDecay: 0.05, volume: -14 },
+  taiko: { note: "C2", octaves: 2, decay: 0.6, volume: -10 },
+  gong: { note: "C2", octaves: 0.3, decay: 2.5, volume: -18 },
+  frameDrum: { note: "D2", octaves: 1.2, decay: 0.45, slap: 0.03, volume: -12 },
+  rimshot: { slap: 0.03, volume: -20 },
+  palmas: { slap: 0.05, volume: -16 },
+  clave: { note: "E5", octaves: 0.2, decay: 0.05, volume: -16 },
+  woodblock: { note: "G5", octaves: 0.3, decay: 0.04, volume: -16 },
+  shaker: { slap: 0.04, volume: -24 },
 };
+
+/**
+ * Place layers (culture guest and accents, biome nature sounds, crowd, waves) run through their own buses.
+ * Every bar the scene measures live and place energy and trims the place buses so they hold PLACE_SHARE
+ * of the song; live data (weather, air, time) drives everything else.
+ */
+const PLACE_POWER_RATIO = PLACE_SHARE / (1 - PLACE_SHARE);
+const START_TRIM = 1;
 
 /** One playable soundscape: its own instruments, effects and sequencer. Crossfades in and out as a unit. */
 class Scene {
@@ -75,9 +115,27 @@ class Scene {
   private bass?: ToneLib.MonoSynth | ToneLib.MembraneSynth;
   private pad: ToneLib.PolySynth;
   private stab?: ToneLib.PolySynth;
-  private lead: { synth: Mono; sustained: boolean };
-  private percTone?: ToneLib.MembraneSynth;
-  private percSlap?: ToneLib.NoiseSynth;
+  private lead: Voice;
+  private guest: Voice;
+  private accentTone?: ToneLib.MembraneSynth;
+  private accentSlap?: ToneLib.NoiseSynth;
+  private liveMel: ToneLib.Gain;
+  private liveDry: ToneLib.Gain;
+  private placeMel: ToneLib.Gain;
+  private placeDry: ToneLib.Gain;
+  private placeMelIn: ToneLib.Gain;
+  private placeDryIn: ToneLib.Gain;
+  /** Meters for the balance: live melodic after its effects, live dry, place guest after its room, place dry. */
+  private meters: Record<"liveMel" | "liveDry" | "placeMel" | "placeDry", ToneLib.Analyser>;
+  private sampler: ReturnType<typeof setInterval>;
+  private balancingNow = false;
+  private placeTrim = START_TRIM;
+  private liveMute: ToneLib.Gain;
+  private placeMute: ToneLib.Gain;
+  private muteNodes: { live: ToneLib.Gain[]; place: ToneLib.Gain[] };
+  private power = { liveMel: 0, liveDry: 0, placeMel: 0, placeDry: 0 };
+  /** Place share of the energy entering the mix over the last bar (0–1), for checks. */
+  share = 0;
   private chirp?: ToneLib.Synth;
   private crackle?: ToneLib.NoiseSynth;
   private padDuck: ToneLib.Gain;
@@ -117,17 +175,48 @@ class Scene {
     const fog = r.mood.family === "Fog" || r.snow > 0;
     effects.push(n(new T.Reverb({ decay: profile.reverbDecay + (fog ? 4 : 0) + r.wetness * 2, wet: Math.min(0.7, profile.reverbWet + (fog ? 0.2 : 0) + (g.beatless ? 0.15 : 0)) })));
     effects.push(n(new T.StereoWidener(Math.min(1, profile.stereoWidth * 0.6 + r.clearSky * 0.3))));
-    melodic.chain(...effects, this.output);
+    const melodicOut = n(new T.Gain(1));
+    melodic.chain(...effects, melodicOut, this.output);
+
+    // Live and place buses (see balance()). Live melodic layers go through the weather effects above; the place
+    // guest gets its own clean filter and room, so weather distortion can't inflate it past its share.
+    // Mute stages sit after the meters, so the balance keeps working while a dev check solos one side.
+    this.liveMute = n(new T.Gain(1));
+    this.placeMute = n(new T.Gain(1));
+    const liveMelMute = n(new T.Gain(1)).connect(melodic);
+    this.liveMute.connect(this.output);
+    this.placeMute.connect(this.output);
+    this.muteNodes = { live: [liveMelMute, this.liveMute], place: [this.placeMute] };
+    this.liveMel = n(new T.Gain(1)).connect(liveMelMute);
+    this.liveDry = n(new T.Gain(1)).connect(this.liveMute);
+    this.placeMel = n(new T.Gain(START_TRIM)).connect(this.placeMute);
+    this.placeDry = n(new T.Gain(START_TRIM)).connect(this.placeMute);
+    const placeRoom = n(new T.Gain(1));
+    this.placeMelIn = n(new T.Gain(1));
+    this.placeMelIn.chain(
+      n(new T.Filter(600 + r.brightness * 6000, "lowpass", -12)),
+      n(new T.Reverb({ decay: profile.reverbDecay + r.wetness * 2, wet: Math.min(0.6, profile.reverbWet + 0.1) })),
+      placeRoom,
+      this.placeMel,
+    );
+    this.placeDryIn = n(new T.Gain(1)).connect(this.placeDry);
+    this.sampler = setInterval(() => this.measure(), 37);
+    // 2048-sample windows read on a timer that isn't locked to the beat, so drum hits aren't over- or under-counted.
+    const meter = (bus: ToneLib.Gain) => {
+      const m = n(new T.Analyser("waveform", 2048));
+      bus.connect(m);
+      return m;
+    };
+    this.meters = {
+      liveMel: meter(melodicOut), liveDry: meter(this.liveDry), placeMel: meter(placeRoom), placeDry: meter(this.placeDryIn),
+    };
 
     // Drums stay dry and punchy; air quality still roughens them.
     const drums = n(new T.Gain(1));
-    if (r.grit > 0.3) drums.chain(n(new T.Distortion({ distortion: r.grit * 0.4, wet: r.grit * 0.5 })), this.output);
-    else drums.connect(this.output);
+    if (r.grit > 0.3) drums.chain(n(new T.Distortion({ distortion: r.grit * 0.4, wet: r.grit * 0.5 })), this.liveDry);
+    else drums.connect(this.liveDry);
 
-    // Textures bypass the brightness filter so rain and wind stay crisp.
-    const textures = n(new T.Gain(1)).connect(this.output);
-
-    this.padDuck = n(new T.Gain(1)).connect(melodic);
+    this.padDuck = n(new T.Gain(1)).connect(this.liveMel);
     this.pad = n(new T.PolySynth(T.Synth, {
       oscillator: { type: r.brightness > 0.6 ? "fattriangle" : "fatsine", count: 3, spread: 18 },
       envelope: { attack: g.beatless ? 2.5 : 0.8, decay: 0.6, sustain: 0.8, release: g.beatless ? 4 : 2.2 },
@@ -136,11 +225,13 @@ class Scene {
     this.pad.volume.value = g.beatless ? -14 : -19;
     this.pad.connect(this.padDuck);
 
-    const lead = createLead(T, profile.lead);
-    lead.synth.volume.value = lead.volume;
-    lead.synth.connect(melodic);
-    n(lead.synth);
-    this.lead = lead;
+    this.lead = createLead(T, r.leadVoice);
+    this.lead.synth.volume.value = this.lead.volume;
+    n(this.lead.synth).connect(this.liveMel);
+
+    this.guest = createGuest(T, r.culture.guest);
+    this.guest.synth.volume.value = this.guest.volume;
+    n(this.guest.synth).connect(this.placeMelIn);
 
     if (!g.beatless) {
       this.kick = n(new T.MembraneSynth({ pitchDecay: 0.05, octaves: 6, envelope: { attack: 0.001, decay: 0.42, sustain: 0, release: 0.1 } }));
@@ -172,34 +263,34 @@ class Scene {
         }));
         this.bass.volume.value = heavy ? -12 : -11;
       }
-      this.bass.connect(melodic);
+      this.bass.connect(this.liveMel);
 
-      const perc = PERC[profile.perc];
-      if (perc.note) {
-        this.percTone = n(new T.MembraneSynth({ pitchDecay: 0.02, octaves: perc.octaves ?? 1.5, envelope: { attack: 0.001, decay: perc.decay ?? 0.2, sustain: 0, release: 0.1 } }));
-        this.percTone.volume.value = perc.volume;
-        this.percTone.connect(drums);
+      const accent = ACCENTS[r.culture.accent];
+      if (accent.note) {
+        this.accentTone = n(new T.MembraneSynth({ pitchDecay: accent.pitchDecay ?? 0.02, octaves: accent.octaves ?? 1.5, envelope: { attack: 0.001, decay: accent.decay ?? 0.2, sustain: 0, release: 0.1 } }));
+        this.accentTone.volume.value = accent.volume;
+        this.accentTone.connect(this.placeDryIn);
       }
-      if (perc.slap) {
-        this.percSlap = n(new T.NoiseSynth({ noise: { type: "pink" }, envelope: { attack: 0.001, decay: perc.slap, sustain: 0 } }));
-        this.percSlap.volume.value = perc.volume - 6;
-        this.percSlap.chain(n(new T.Filter(2200, "highpass")), drums);
+      if (accent.slap) {
+        this.accentSlap = n(new T.NoiseSynth({ noise: { type: "pink" }, envelope: { attack: 0.001, decay: accent.slap, sustain: 0 } }));
+        this.accentSlap.volume.value = accent.volume - 4;
+        this.accentSlap.chain(n(new T.Filter(2200, "highpass")), this.placeDryIn);
       }
 
       if (r.density.voices >= 6) {
         this.stab = n(new T.PolySynth(T.Synth, { oscillator: { type: "sawtooth" }, envelope: { attack: 0.005, decay: 0.15, sustain: 0, release: 0.1 } }));
         this.stab.maxPolyphony = 8;
         this.stab.volume.value = -24;
-        this.stab.connect(melodic);
+        this.stab.connect(this.liveMel);
       }
     }
 
-    this.buildTextures(n, textures);
+    this.buildTextures(n, this.liveDry, this.placeDryIn);
 
     this.loop = n(new T.Loop((time) => this.tick(time), "16n"));
   }
 
-  private buildTextures(n: <N extends Disposable>(node: N) => N, out: ToneLib.Gain) {
+  private buildTextures(n: <N extends Disposable>(node: N) => N, live: ToneLib.Gain, out: ToneLib.Gain) {
     const T = this.T;
     const r = this.r;
     const pink = n(new T.Noise("pink").start());
@@ -208,10 +299,14 @@ class Scene {
       if (gain <= 0.0005) return;
       source.chain(...chain, n(new T.Gain(gain)), out);
     };
+    const weather = (source: ToneLib.ToneAudioNode, gain: number, ...chain: ToneLib.InputNode[]) => {
+      source.chain(...chain, n(new T.Gain(gain)), live);
+    };
 
-    // Weather
-    if (r.rain > 0 || r.mood.family === "Rain") layer(pink, 0.04 + r.rain * 0.14, n(new T.Filter(3200, "bandpass", -12)));
-    if (r.wind > 0.2) layer(pink, r.wind * 0.1, n(new T.AutoFilter({ frequency: 0.04 + r.wind * 0.25, baseFrequency: 180, octaves: 4, depth: 0.9 }).start()));
+    // Weather (live data)
+    if (r.rain > 0 || r.mood.family === "Rain") weather(pink, 0.04 + r.rain * 0.14, n(new T.Filter(3200, "bandpass", -12)));
+    if (r.wind > 0.2) weather(pink, r.wind * 0.1, n(new T.AutoFilter({ frequency: 0.04 + r.wind * 0.25, baseFrequency: 180, octaves: 4, depth: 0.9 }).start()));
+    // Place: sea, city and nature sounds
     if (r.coastal || r.biomeProfile.texture === "surf") {
       const swell = n(new T.Gain(0));
       n(new T.LFO({ frequency: 0.07, min: 0.005, max: 0.11 }).start()).connect(swell.gain);
@@ -281,6 +376,7 @@ class Scene {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    clearInterval(this.sampler);
     this.loop.stop();
     for (const node of this.nodes.reverse()) {
       try {
@@ -311,7 +407,13 @@ class Scene {
 
     const progression = PROGRESSIONS[r.scale];
     const chordDegree = progression[bar % progression.length];
-    const steps = SCALES[r.scale].intervals.length;
+
+    // Hold the 80/20 live-to-place balance while the full groove plays (not in intros or breakdowns).
+    const balancing = g.beatless || (intro === 2 && !breakdown && !build);
+    this.balancingNow = balancing;
+    if (balancing) {
+      if (pos === 0) this.balance(time);
+    }
 
     // Filter: closes in breakdowns, opens through the build.
     if (pos === 0 && !g.beatless) {
@@ -337,12 +439,22 @@ class Scene {
         const midi = degreeToMidi(r.rootMidi + 12 * octave, r.scale, chordDegree + leap);
         const length = this.lead.sustained ? sixteenth * 6 : sixteenth * 2;
         const velocity = 0.45 + chance(3) * 0.4;
-        if ("triggerAttackRelease" in this.lead.synth && !(this.lead.synth instanceof this.T.PluckSynth)) {
-          (this.lead.synth as ToneLib.Synth).triggerAttackRelease(midiToHz(midi), length, time, velocity);
-        } else {
-          (this.lead.synth as ToneLib.PluckSynth).triggerAttack(midiToHz(midi), time);
-        }
+        this.trigger(this.lead, midiToHz(midi), length, time, velocity);
       }
+    }
+
+    // Culture guest: answers the melody in one bar out of four, using notes it favours from the song's own scale.
+    if (intro >= 1 && bar % 4 === 3) {
+      const phraseNotes = this.guest.sustained ? 2 : 4;
+      const slot = this.guest.sustained ? pos % 8 === 0 : pos % 2 === 0 && chance(15) < 0.55;
+      if (slot && this.guestNotes < phraseNotes) {
+        this.guestNotes++;
+        const favour = r.culture.favourDegrees;
+        const midi = degreeToMidi(r.rootMidi + 12, r.scale, chordDegree + favour[Math.floor(chance(16) * favour.length)]);
+        this.trigger(this.guest, midiToHz(midi), this.guest.sustained ? sixteenth * 7 : sixteenth * 2, time, 0.5 + chance(17) * 0.3);
+      }
+    } else if (pos === 0) {
+      this.guestNotes = 0;
     }
 
     this.textureTick(time, s);
@@ -397,13 +509,14 @@ class Scene {
       this.bass.triggerAttackRelease(midiToHz(midi), sixteenth * 2, time, 0.8);
     }
 
-    // Biome percussion: tuned to the scale so it sits in key.
-    if (intro >= 1 && !breakdown && r.density.voices >= 4 && hit(r.biomeProfile.percPattern, pos)) {
-      if (this.percTone) {
-        const tone = degreeToMidi(r.rootMidi - (r.biomeProfile.perc === "click" ? -24 : 12), r.scale, Math.floor(chance(12) * steps));
-        this.percTone.triggerAttackRelease(midiToHz(tone), "16n", time, 0.5 + chance(13) * 0.4);
+    // Culture accents: a light rhythmic signature on the place bus.
+    if (intro >= 1 && !breakdown && hit(r.culture.accentPattern, pos)) {
+      if (this.accentTone) {
+        const pitch = degreeToMidi(r.rootMidi - 12, r.scale, r.culture.favourDegrees[Math.floor(chance(12) * r.culture.favourDegrees.length)]);
+        const fixed = r.culture.accent === "clave" || r.culture.accent === "woodblock" || r.culture.accent === "bell";
+        this.accentTone.triggerAttackRelease(fixed ? ACCENTS[r.culture.accent].note! : midiToHz(pitch), "16n", time, 0.45 + chance(13) * 0.4);
       }
-      if (this.percSlap && pos % 4 !== 0) this.percSlap.triggerAttackRelease("32n", time + 0.001, 0.6);
+      if (this.accentSlap && pos % 4 !== 0) this.accentSlap.triggerAttackRelease("32n", time + 0.001, 0.6);
     }
 
     // Brass-like stabs in dense cities.
@@ -411,6 +524,49 @@ class Scene {
       const notes = chordMidi(r.rootMidi + 12, r.scale, chordDegree).map(midiToHz);
       this.stab.triggerAttackRelease(notes, sixteenth, time, 0.6);
     }
+  }
+
+  private guestNotes = 0;
+
+  private trigger(voice: Voice, hz: number, length: number, time: number, velocity: number) {
+    if (voice.synth instanceof this.T.PluckSynth) voice.synth.triggerAttack(hz, time);
+    else voice.synth.triggerAttackRelease(hz, length, time, velocity);
+  }
+
+  debug() {
+    return { trim: +this.placeTrim.toFixed(2), share: +this.share.toFixed(3) };
+  }
+
+  /** Sample every bus (mean square of the last 2048 samples) while the full groove plays. */
+  private measure() {
+    if (!this.balancingNow) return;
+    for (const key of Object.keys(this.power) as (keyof typeof this.power)[]) {
+      const wave = this.meters[key].getValue() as Float32Array;
+      let sum = 0;
+      for (let i = 0; i < wave.length; i++) sum += wave[i] * wave[i];
+      this.power[key] += sum / wave.length;
+    }
+  }
+
+  /** Once a bar, trim the place buses so they hold PLACE_SHARE of what reaches the speakers (all meters are pre-trim). */
+  private balance(time: number) {
+    const p = this.power;
+    this.power = { liveMel: 0, liveDry: 0, placeMel: 0, placeDry: 0 };
+    const live = p.liveMel + p.liveDry;
+    const placeRaw = p.placeMel + p.placeDry;
+    if (live < 1e-6 || placeRaw < 1e-9) return;
+    const placeNow = placeRaw * this.placeTrim ** 2;
+    this.share = placeNow / (live + placeNow);
+    const wanted = Math.sqrt((PLACE_POWER_RATIO * live) / placeRaw);
+    this.placeTrim = Math.min(10, Math.max(0.1, this.placeTrim * 0.5 + wanted * 0.5));
+    this.placeMel.gain.rampTo(this.placeTrim, 0.3, time);
+    this.placeDry.gain.rampTo(this.placeTrim, 0.3, time);
+  }
+
+  /** Dev check: hear only the live layers or only the place layers (the balance keeps running). */
+  solo(which: "live" | "place" | null) {
+    for (const node of this.muteNodes.live) node.gain.value = which === "place" ? 0 : 1;
+    for (const node of this.muteNodes.place) node.gain.value = which === "live" ? 0 : 1;
   }
 
   private textureTick(time: number, s: number) {
@@ -485,8 +641,20 @@ class SoundEngine {
         // Dev-only probes for automated checks.
         const meter = new T.Meter({ smoothing: 0.3 });
         limiter.connect(meter);
-        const probe = window as unknown as { __soundLevel?: () => number; __soundState?: () => object };
+        const probe = window as unknown as { __soundLevel?: () => number; __soundState?: () => object; __soundSolo?: (w: "live" | "place" | null) => void };
+        probe.__soundSolo = (w) => this.scene?.solo(w);
+        (probe as { __soundShare?: () => number }).__soundShare = () => this.scene?.share ?? -1;
+        (probe as { __soundDebug?: () => object }).__soundDebug = () => this.scene?.debug() ?? {};
         probe.__soundLevel = () => meter.getValue() as number;
+        // Mean square of the last 2048 samples at the speakers.
+        const window2k = new T.Analyser("waveform", 2048);
+        limiter.connect(window2k);
+        (probe as { __soundPower?: () => number }).__soundPower = () => {
+          const wave = window2k.getValue() as Float32Array;
+          let sum = 0;
+          for (let i = 0; i < wave.length; i++) sum += wave[i] * wave[i];
+          return sum / wave.length;
+        };
         probe.__soundState = () => ({ level: this.level, signature: this.sceneSignature, scenes: this.fadingOut.size + (this.scene ? 1 : 0), context: T.getContext().state });
       }
       T.getTransport().swingSubdivision = "16n";

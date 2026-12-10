@@ -50,18 +50,20 @@ It mixes local time, weather intensity, wind and the weekday.
 
 ## 2. Biomes (10) + coastal
 
-| Biome | Example cities | Signature instruments | Percussion | Texture | Space |
-|-------|----------------|----------------------|------------|---------|-------|
-| Rainforest | Manaus, Kinshasa, Singapore | marimba, kalimba | log drums, shakers, 6/8 polyrhythm | insects, birds | humid chorus, medium reverb |
-| Savanna | Nairobi, Lagos, Brasília | kalimba, warm bass | djembe-style toms | dry grass wind | open, short reverb |
-| Desert | Riyadh, Cairo, Phoenix | plucked lute (oud-like), reed lead | frame drum, finger snaps | sand hiss, heat shimmer | huge dry space, long delay |
-| Mediterranean | Rome, Lisbon, Athens | nylon guitar pluck, accordion-like pad | cajón-style | cicadas | warm, short slapback |
-| Temperate forest | Paris, Toronto, Seattle | felt piano, strings pad | soft brushed kit | birds, rustling | natural room |
-| Grassland / steppe | Ulaanbaatar, Almaty, Calgary | drone + throat-like FM | horse-gallop toms | wide wind | very wide stereo |
-| Boreal / taiga | Oslo, St Petersburg, Anchorage | glass bells, choir pad | sparse clicks | creaking ice | cold, long reverb |
-| Tundra / polar | Nuuk, Reykjavík | glacial pad | almost none | frozen crackle (light bitcrush) | infinite reverb |
-| Highland (≥ 2,000 m) | La Paz, Cusco, Quito, Bogotá | pan-flute FM lead, open fifths | high toms | thin cold air | echoing valleys (ping-pong) |
-| Tropical island | Honolulu, Havana, Kingston | steel-drum FM, ukulele pluck | bongos, rim | surf | bright, dub delay |
+| Biome | Example cities | Texture | Space |
+|-------|----------------|---------|-------|
+| Rainforest | Manaus, Kinshasa, Singapore | insects, birds | humid chorus, medium reverb |
+| Savanna | Nairobi, Lagos, Brasília | dry grass wind | open, short reverb |
+| Desert | Riyadh, Cairo, Phoenix | sand hiss, heat shimmer | huge dry space, long delay |
+| Mediterranean | Rome, Lisbon, Athens | cicadas | warm, short slapback |
+| Temperate forest | Paris, Toronto, Seattle | birds, rustling | natural room |
+| Grassland / steppe | Ulaanbaatar, Almaty, Calgary | wide wind | very wide stereo |
+| Boreal / taiga | Oslo, St Petersburg, Anchorage | creaking ice | cold, long reverb |
+| Tundra / polar | Nuuk, Reykjavík | frozen crackle (light bitcrush) | infinite reverb |
+| Highland (≥ 2,000 m) | La Paz, Cusco, Quito, Bogotá | thin cold air | echoing valleys (ping-pong) |
+| Tropical island | Honolulu, Havana, Kingston | surf | bright, dub delay |
+
+Biomes only shape the space (reverb, delay, width) and the nature texture. They no longer choose instruments: those come from live data (the lead) and culture (the guest, see section 2c).
 
 **Coastal modifier** (any biome by the sea): wave swells, dub delay throws and a slightly brighter mix.
 
@@ -107,26 +109,40 @@ It is stored in cities.json as `densityPerKm2`. GHSL is used for every city so a
 - When you switch cities, it crossfades over 8 bars and the tempo glides to the new BPM.
 - Arrangement in 8-bar phrases: intro → groove → breakdown → drop, every ~32 bars.
 
+## 2c. Culture (14 regions + 18 hometown signatures), capped at 20%
+
+Live data is the song: mood, tempo, groove, key, scale, chords, energy, weather effects and the lead instrument all come from weather, air quality and local time.
+The place only colours it. Culture, biome texture, crowd and waves together make about 20% of what you hear (`PLACE_SHARE` in `cultures.ts`).
+
+- **Region** comes from the country (West Africa, Middle East, South Asia, East Asia, Latin America, Caribbean, and so on). Each brings a guest instrument, a percussion accent and the scale degrees its players lean on.
+- **Signature cities** override the region with their own music: Detroit techno, Chicago house, New Orleans brass, Nashville slide guitar, Berlin, London, Kingston dub, Havana son, Rio bossa, Buenos Aires and Montevideo tango, Lagos afrobeat, Johannesburg amapiano, Seville flamenco, Tokyo city pop, Seoul, Mumbai Bollywood and Istanbul.
+- The guest **answers** the melody in one bar of every four, with at most four notes taken from the song's own scale. It never changes the key, the tempo or the groove.
+- The accent plays a light pattern on top of the beat, and rests in breakdowns.
+
+How the 20% holds: place layers run on their own buses with a clean filter and room, so weather distortion can't inflate them. Once a bar the engine compares live and place energy (2048-sample windows, read on a timer that isn't tied to the beat) and trims the place buses toward 80/20.
+
 ## 5. Layers (Tone.js instruments)
 
-| Layer | Instrument |
-|-------|------------|
-| Kick | MembraneSynth |
-| Hats | MetalSynth |
-| Snare / clap | NoiseSynth |
-| Bass | MonoSynth |
-| Pad | PolySynth(AMSynth) |
-| Lead / melody | FMSynth or PluckSynth (per biome) |
-| Biome percussion | MembraneSynth (tuned) |
-| Weather texture | Noise + AutoFilter |
+| Layer | Instrument | Chosen by |
+|-------|------------|-----------|
+| Kick | MembraneSynth | mood groove |
+| Hats | MetalSynth | mood groove, density |
+| Snare / clap | NoiseSynth | mood groove |
+| Bass | MonoSynth | mood |
+| Pad | PolySynth | mood, brightness |
+| Lead / melody | Synth, FMSynth or PluckSynth | mood family (storm saw, rain e-piano, night felt piano…) |
+| Guest | PluckSynth, FMSynth or Synth | culture (kora, oud, sitar, bandoneón, steel pan…) |
+| Culture accent | MembraneSynth / NoiseSynth | culture (talking drum, tabla, palmas, clave…) |
+| Weather texture | Noise + AutoFilter | live weather |
+| Place texture | Noise, chirps | biome, coast, density |
 
 ## 6. Panel shows
 
 - Mood name (big)
 - Genre, BPM and Camelot key
-- Biome badge
-- Four meters: Energy, Brightness, Grit, Wetness
-- "Why it sounds like this": e.g. "AQI 216 → heavy grit", "Rain 2 mm → Neon Rain"
+- Culture, biome, density and coastal badges
+- Meters: Energy, Brightness, Grit, Wetness, Crowd
+- "Why it sounds like this", split into "Live conditions · 80%" (e.g. "Air quality index 222 → Smog Choke") and "The place · 20%" (e.g. "Buenos Aires tango → bandoneón")
 
 ## 7. Data needed
 

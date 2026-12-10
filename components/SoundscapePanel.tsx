@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { City } from "@/components/planet/types";
+import { PLACE_SHARE } from "@/components/soundscape/cultures";
 import { getSoundEngine, recipeSignature } from "@/components/soundscape/engine";
 import { createSoundRecipe, type AirInput, type WeatherInput } from "@/components/soundscape/recipe";
 
@@ -116,6 +117,7 @@ export function SoundscapePanel({ city, weather, air, generatedAt, dataMessage }
       </p>
 
       <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+        <span className="rounded-md bg-rose-400/15 px-2 py-1 text-rose-200">{recipe.culture.signature?.label ?? recipe.culture.label}</span>
         <span className="rounded-md bg-emerald-400/15 px-2 py-1 text-emerald-200" title={biomeProfile.description}>
           {biomeProfile.label}
         </span>
@@ -134,8 +136,19 @@ export function SoundscapePanel({ city, weather, air, generatedAt, dataMessage }
 
       <div className="mt-4 border-t border-slate-800 pt-3">
         <p className="text-[11px] font-medium text-slate-400">Why it sounds like this</p>
-        <ul className="mt-1.5 space-y-1 text-xs text-slate-300">
-          {recipe.reasons.map((reason) => (
+        <div className="mt-2 flex h-1.5 overflow-hidden rounded-full" aria-hidden="true">
+          <i className="bg-cyan-300" style={{ width: `${(1 - PLACE_SHARE) * 100}%` }} />
+          <i className="bg-amber-300/70" style={{ width: `${PLACE_SHARE * 100}%` }} />
+        </div>
+        <p className="mt-2 text-[11px] text-cyan-200">Live conditions · {Math.round((1 - PLACE_SHARE) * 100)}%</p>
+        <ul className="mt-1 space-y-1 text-xs text-slate-200">
+          {recipe.reasons.live.map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
+        <p className="mt-2 text-[11px] text-amber-200">The place · {Math.round(PLACE_SHARE * 100)}%</p>
+        <ul className="mt-1 space-y-1 text-xs text-slate-400">
+          {recipe.reasons.place.map((reason) => (
             <li key={reason}>{reason}</li>
           ))}
         </ul>

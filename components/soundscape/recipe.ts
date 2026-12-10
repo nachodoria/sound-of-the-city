@@ -3,7 +3,21 @@ import { BIOMES, densityTier, type BiomeProfile, type DensityTier } from "./biom
 import { GROOVES, type Groove, type GrooveId } from "./grooves";
 import { localClock } from "./localClock";
 import { MOOD_BY_ID, pickMood, type Conditions } from "./moods";
+import { cultureFor, type CultureChoice } from "./cultures";
 import { cityKey, type MusicalKey, type Scale } from "./theory";
+
+/** The melody instrument follows the weather, not the place. */
+export type LeadVoice = "saw" | "mutedPluck" | "glassBell" | "ePiano" | "breathy" | "glacier" | "vibes" | "squarePluck" | "pluck" | "feltPiano";
+
+const MOOD_LEAD: Record<string, LeadVoice> = {
+  Storm: "saw", Air: "mutedPluck", Snow: "glassBell", Rain: "ePiano", Fog: "breathy", Wind: "breathy",
+  Cold: "glacier", Heat: "vibes", City: "squarePluck", Sky: "pluck", Night: "feltPiano",
+};
+
+export const LEAD_LABEL: Record<LeadVoice, string> = {
+  saw: "storm synth", mutedPluck: "muted pluck", glassBell: "glass bells", ePiano: "electric piano", breathy: "breathy flute",
+  glacier: "glacial bells", vibes: "vibraphone", squarePluck: "square pluck", pluck: "bright pluck", feltPiano: "felt piano",
+};
 
 export type WeatherInput = {
   condition: string;
@@ -52,8 +66,12 @@ export type SoundRecipe = {
   clearSky: number;
   seed: number;
   localTime: string;
-  /** "Why it sounds like this" lines */
-  reasons: string[];
+  /** Melody instrument, chosen by the mood (live data) */
+  leadVoice: LeadVoice;
+  /** Guest instrument and accents: a small colour, never the song's structure */
+  culture: CultureChoice;
+  /** "Why it sounds like this": live data first, place traits second */
+  reasons: { live: string[]; place: string[] };
   layers: string[];
 };
 
@@ -155,19 +173,32 @@ export function createSoundRecipe(
   const key = cityKey(seed, mood.scale);
   const localTime = `${String(clock.hour).padStart(2, "0")}:${String(clock.minute).padStart(2, "0")}`;
 
-  const reasons = [`${mood.because(conditions)} → ${mood.name}`];
-  reasons.push(`${biomeProfile.label} → ${biomeProfile.leadLabel} & ${biomeProfile.percLabel}`);
-  reasons.push(`${Math.round(finite(city.densityPerKm2)).toLocaleString("en-US")} people/km² → ${density.label.toLowerCase()}`);
-  if (usAqi !== null && mood.family !== "Air") reasons.push(`Air quality ${usAqi} → ${gritLabel(usAqi)}`);
-  else if (usAqi !== null) reasons[0] = `${mood.because(conditions)} → ${mood.name}, ${gritLabel(usAqi)}`;
-  if (conditions.windKmh >= 20) reasons.push(`Wind ${Math.round(conditions.windKmh)} km/h → filter sweeps`);
-  if (heat > 0.15) reasons.push(`${Math.round(conditions.temperatureC)}°C → heat shimmer`);
-  if (cold > 0.15) reasons.push(`${Math.round(conditions.temperatureC)}°C → glassy, high register`);
-  if (city.coastal) reasons.push("By the sea → waves & dub echoes");
+  const leadVoice = MOOD_LEAD[mood.family] ?? "feltPiano";
+  const culture = cultureFor(city.id, city.country);
 
-  const layers = [biomeProfile.leadLabel, "pad"];
+  // Live data decides the song; these lines come first and carry ~80% of the result.
+  const airNote = usAqi === null ? "" : mood.family === "Air" ? `, ${gritLabel(usAqi)}` : "";
+  const live = [`${mood.because(conditions)} → ${mood.name}${airNote}`];
+  live.push(`${mood.family} mood → ${LEAD_LABEL[leadVoice]} lead`);
+  if (usAqi !== null && mood.family !== "Air") live.push(`Air quality ${usAqi} → ${gritLabel(usAqi)}`);
+  if (conditions.windKmh >= 20) live.push(`Wind ${Math.round(conditions.windKmh)} km/h → filter sweeps`);
+  if (heat > 0.15) live.push(`${Math.round(conditions.temperatureC)}°C → heat shimmer`);
+  if (cold > 0.15) live.push(`${Math.round(conditions.temperatureC)}°C → glassy, high register`);
+
+  // Place traits only colour it (~20%).
+  const place = [
+    culture.signature
+      ? `${culture.signature.label} → ${culture.guestLabel}`
+      : `${culture.label} → ${culture.guestLabel} & ${culture.accentLabel}`,
+    `${biomeProfile.label} → ${biomeProfile.textureLabel}`,
+    `${Math.round(finite(city.densityPerKm2)).toLocaleString("en-US")} people/km² → ${density.label.toLowerCase()}`,
+  ];
+  if (city.coastal) place.push("By the sea → waves & dub echoes");
+
+  const layers = [LEAD_LABEL[leadVoice], "pad"];
   if (!groove.beatless) layers.push(groove.logDrum ? "log-drum bass" : "bass", "drums");
-  if (biomeProfile.perc !== "none" && !groove.beatless) layers.push(biomeProfile.percLabel);
+  layers.push(culture.guestLabel);
+  if (!groove.beatless) layers.push(culture.accentLabel);
   layers.push(biomeProfile.textureLabel);
   if (rain > 0 || conditions.precipitationMm > 0.2) layers.push("rain");
   if (wind > 0.3) layers.push("wind");
@@ -204,7 +235,9 @@ export function createSoundRecipe(
     clearSky,
     seed,
     localTime,
-    reasons,
+    leadVoice,
+    culture,
+    reasons: { live, place },
     layers,
   };
 }
