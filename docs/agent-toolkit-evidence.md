@@ -2,7 +2,7 @@
 
 This file records how the **aws-amplify** skill was installed through the
 **Agent Toolkit for AWS** and how it was used to build Sound of the City.
-Screenshots referenced below live in `docs/evidence/`.
+The supporting screenshot is `aws-amplify-proof.png`.
 
 ## 1. Installation (2026-12-09)
 
@@ -23,7 +23,7 @@ Configure AWS MCP server connection? [Y/n]: Y
 Keep AWS skills up to date automatically? [Y/n]: Y
 ```
 
-Screenshot: `docs/evidence/01-agent-toolkit-install.png`
+Screenshot: `aws-amplify-proof.png`
 
 ### Verification
 
