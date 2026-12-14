@@ -3,8 +3,43 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import citiesData from "@/public/planet/data/cities.json";
 import type { City } from "@/components/planet/PixelPlanet";
+import { sunAltitude } from "@/components/planet/sun";
 
 const cities = citiesData as City[];
+
+/** Turn a pixel drawing ("#" = on) into one SVG path, one 1x1 square per pixel. */
+function pixelPath(rows: string[]): string {
+  let d = "";
+  rows.forEach((row, y) => [...row].forEach((cell, x) => { if (cell === "#") d += `M${x} ${y}h1v1h-1z`; }));
+  return d;
+}
+
+const ICONS = {
+  search: { size: 12, d: pixelPath([
+    "..####......", ".#....#.....", "#......#....", "#......#....", "#......#....", "#......#....",
+    ".#....#.....", "..####......", "......##....", ".......##...", "........##..", ".........##.",
+  ]) },
+  clear: { size: 8, d: pixelPath(["#......#", ".#....#.", "..#..#..", "...##...", "...##...", "..#..#..", ".#....#.", "#......#"]) },
+  sun: { size: 9, d: pixelPath(["....#....", ".#.....#.", "...###...", "..#####..", "#.#####.#", "..#####..", "...###...", ".#.....#.", "....#...."]) },
+  moon: { size: 9, d: pixelPath(["..####...", ".###.....", "###......", "###......", "###......", "###......", "###......", ".###.....", "..####..."]) },
+};
+
+function PixelIcon({ name, className = "" }: { name: keyof typeof ICONS; className?: string }) {
+  const icon = ICONS[name];
+  return (
+    <svg aria-hidden="true" viewBox={`0 0 ${icon.size} ${icon.size}`} className={className} fill="currentColor" shapeRendering="crispEdges">
+      <path d={icon.d} />
+    </svg>
+  );
+}
+
+/** The city's local time and whether the sun is up there right now, for the result list. */
+function localClock(city: City, now: Date) {
+  return {
+    time: new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: city.tz }).format(now),
+    isDay: sunAltitude(now, city.lat, city.lon) > 0,
+  };
+}
 
 type Props = {
   onSelectCity: (cityId: string) => void;
@@ -16,6 +51,7 @@ export function CitySearch({ onSelectCity, selectedCityId, className = "" }: Pro
   const [query, setQuery] = useState("");
   const [isOpen, setIsOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [focused, setFocused] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -117,88 +153,113 @@ export function CitySearch({ onSelectCity, selectedCityId, className = "" }: Pro
     }
   };
 
+  // Not typing and a city is playing: the bar shows which station you're tuned to instead of a placeholder.
+  const showTuned = !!selectedCity && !focused && !query;
+  const now = new Date();
+
   return (
-    <div ref={containerRef} className={`relative w-full max-w-md ${className}`}>
-      {/* Search Input Bar */}
-      <div className="relative flex min-h-12 items-center rounded-control border border-line bg-surface shadow-float transition-colors duration-(--duration-fast) hover:border-muted/60 focus-within:border-accent">
-        <div className="pl-3.5 text-muted">
-          <svg aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-          </svg>
-        </div>
+    <div ref={containerRef} className={`relative w-full max-w-md drop-shadow-float ${className}`}>
+      <div className="pixel-frame [--frame:var(--color-line)] hover:[--frame:var(--color-muted)] focus-within:[--frame:var(--color-accent)]">
+        <div className="pixel-fill relative flex min-h-12 items-center">
+          <PixelIcon name="search" className={`ml-4 h-4 w-4 shrink-0 transition-colors duration-(--duration-fast) ${focused ? "text-accent" : "text-muted"}`} />
 
-        <input
-          ref={inputRef}
-          type="text"
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setHighlightedIndex(0);
-            setIsOpen(true);
-          }}
-          onFocus={() => setIsOpen(true)}
-          onKeyDown={handleKeyDown}
-          placeholder={selectedCity ? `Find another city` : "Find a city"}
-          aria-label="Search city"
-          role="combobox"
-          aria-expanded={isOpen && query.trim() !== ""}
-          aria-controls="city-results"
-          aria-autocomplete="list"
-          className="w-full bg-transparent px-3 py-3 text-body text-text placeholder:text-muted focus:outline-none"
-        />
-
-        {query ? (
-          <button
-            type="button"
-            onClick={() => {
-              setQuery("");
-              inputRef.current?.focus();
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setHighlightedIndex(0);
+              setIsOpen(true);
             }}
-            className="focus-ring mr-0.5 grid min-h-11 min-w-11 place-items-center rounded-control text-muted transition-colors duration-(--duration-fast) hover:bg-raised hover:text-text"
-            aria-label="Clear search"
-          >
-            <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        ) : (
-          <kbd className="pointer-events-none mr-3 hidden shrink-0 rounded border border-line px-1.5 font-sans text-caption text-muted [@media(hover:hover)]:block">
-            /
-          </kbd>
-        )}
+            onFocus={() => {
+              setFocused(true);
+              setIsOpen(true);
+            }}
+            onBlur={() => setFocused(false)}
+            onKeyDown={handleKeyDown}
+            placeholder={showTuned ? "" : selectedCity ? "Find another city" : "Find a city"}
+            aria-label="Search city"
+            role="combobox"
+            aria-expanded={isOpen && query.trim() !== ""}
+            aria-controls="city-results"
+            aria-autocomplete="list"
+            className="w-full bg-transparent px-3 py-3 text-body text-text caret-accent placeholder:text-muted focus:outline-none"
+          />
+
+          {showTuned && (
+            <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-11 right-12 flex items-center gap-2.5">
+              <span className="on-air h-2 w-2 shrink-0 bg-accent" />
+              <span className="truncate font-pixel text-lead leading-none text-text">{selectedCity.name}</span>
+              <span className="truncate text-small text-muted">{selectedCity.country}</span>
+            </span>
+          )}
+
+          {query ? (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                inputRef.current?.focus();
+              }}
+              className="focus-ring mr-0.5 grid min-h-11 min-w-11 shrink-0 place-items-center text-muted transition-colors duration-(--duration-fast) hover:text-text"
+              aria-label="Clear search"
+            >
+              <PixelIcon name="clear" className="h-3 w-3" />
+            </button>
+          ) : (
+            <kbd className="pointer-events-none mr-3 hidden shrink-0 border border-line px-1.5 font-pixel text-small leading-5 text-muted [@media(hover:hover)]:block">
+              /
+            </kbd>
+          )}
+        </div>
       </div>
 
-      {/* Autocomplete Dropdown */}
       {isOpen && query.trim() !== "" && (
-        <div id="city-results" role="listbox" aria-label="Matching cities" className="absolute left-0 right-0 top-full z-50 mt-2 max-h-80 overflow-y-auto rounded-control border border-line bg-surface p-1 shadow-float">
-          {results.length > 0 ? (
-            results.map((city, index) => {
-              const isSelected = city.id === selectedCityId;
-              const isHighlighted = index === highlightedIndex;
+        <div className="pixel-frame absolute left-0 right-0 top-full z-50 mt-2">
+          <div id="city-results" role="listbox" aria-label="Matching cities" className="pixel-fill max-h-80 overflow-y-auto p-1">
+            {results.length > 0 ? (
+              results.map((city, index) => {
+                const isSelected = city.id === selectedCityId;
+                const isHighlighted = index === highlightedIndex;
+                const clock = localClock(city, now);
 
-              return (
-                <button
-                  key={city.id}
-                  type="button"
-                  onClick={() => handleSelect(city)}
-                  role="option"
-                  aria-selected={isHighlighted}
-                  onMouseEnter={() => setHighlightedIndex(index)}
-                  className={`focus-ring flex min-h-11 w-full items-baseline gap-2 rounded-control px-3 py-2 text-left transition-colors duration-(--duration-fast) ${
-                    isHighlighted ? "bg-raised" : ""
-                  }`}
-                >
-                  <span className="truncate text-body font-semibold text-text">{city.name}</span>
-                  <span className="truncate text-small text-muted">{city.country}</span>
-                  {isSelected && <span className="ml-auto shrink-0 text-caption text-accent">Playing</span>}
-                </button>
-              );
-            })
-          ) : (
-            <p className="px-3 py-3 text-small text-muted">
-              No city called &ldquo;<span className="text-text">{query}</span>&rdquo; yet. Try a nearby big city or the country name.
-            </p>
-          )}
+                return (
+                  <button
+                    key={city.id}
+                    type="button"
+                    onClick={() => handleSelect(city)}
+                    role="option"
+                    aria-selected={isHighlighted}
+                    onMouseEnter={() => setHighlightedIndex(index)}
+                    className={`focus-ring relative flex min-h-12 w-full items-center gap-3 py-2 pl-4 pr-3 text-left transition-colors duration-(--duration-fast) ${
+                      isHighlighted ? "bg-raised" : ""
+                    }`}
+                  >
+                    {/* The highlighted row gets an amber pixel bar, like a station marker on a dial */}
+                    <span aria-hidden="true" className={`absolute inset-y-2 left-1 w-1 ${isHighlighted ? "bg-accent" : "bg-transparent"}`} />
+                    <span className="min-w-0 flex-1 truncate">
+                      <span className="text-body font-semibold text-text">{city.name}</span>
+                      <span className="ml-2 text-small text-muted">{city.country}</span>
+                    </span>
+                    {isSelected ? (
+                      <span className="shrink-0 text-caption text-accent">Playing</span>
+                    ) : (
+                      <span className="flex shrink-0 items-center gap-1.5 text-small tabular-nums text-muted">
+                        <PixelIcon name={clock.isDay ? "sun" : "moon"} className={`h-3 w-3 ${clock.isDay ? "text-warn" : "text-muted"}`} />
+                        {clock.time}
+                        <span className="sr-only">{clock.isDay ? ", daytime" : ", night"}</span>
+                      </span>
+                    )}
+                  </button>
+                );
+              })
+            ) : (
+              <p className="px-4 py-3 text-small text-muted">
+                No city called &ldquo;<span className="text-text">{query}</span>&rdquo; yet. Try a nearby big city or the country name.
+              </p>
+            )}
+          </div>
         </div>
       )}
     </div>
