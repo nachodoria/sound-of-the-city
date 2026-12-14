@@ -1,12 +1,13 @@
 # Infrastructure: the world data job
 
-Every hour, at five past, EventBridge Scheduler runs a Lambda. The Lambda fetches the current weather and air quality for every place on the planet from Open-Meteo, then writes them to `world.json` in a private S3 bucket. Each place keeps its last good value if a fetch fails, so a bad request never blanks part of the planet.
+Every hour, at five past, EventBridge Scheduler runs a Lambda. The Lambda fetches the current weather and air quality for every place on the planet from Open-Meteo, and road traffic from TomTom, then writes them to `world.json` in a private S3 bucket. Each place keeps its last good value if a fetch fails, so a bad request never blanks part of the planet.
 
 ```
 EventBridge Scheduler (cron, :05 every hour)
-  └─> Lambda UpdateWorld (Node 22, arm64)
+  └─> Lambda UpdateWorld (Node 24, arm64)
         ├─> Open-Meteo forecast API     (weather)
         ├─> Open-Meteo air quality API  (US + EU AQI, PM2.5, PM10, NO2, O3)
+        ├─> TomTom traffic flow tiles   (congestion within 12 km of the centre)
         └─> S3  s3://<bucket>/world.json
 ```
 
@@ -19,6 +20,23 @@ cd infra
 npm install
 npm run world:local   # real API calls, writes infra/.out/world.json
 ```
+
+Traffic is skipped unless a TomTom key is in the environment: `TOMTOM_API_KEY=<your key> npm run world:local`. Each run uses 164 of the free monthly tiles.
+
+## Traffic (TomTom)
+
+For each place the Lambda downloads one TomTom traffic flow tile (`relative0` style, zoom 10, 512 px). The tile colours every major road by its speed against free-flow speed. The Lambda counts the road pixels of each colour within 12 km of the centre and writes `traffic` into `world.json`: `speedRatio` (1 means empty roads), `congestion` (share of road below 75% of free-flow speed), the share in each speed band, and `roadPixels`. A place whose tile has almost no coloured roads gets `traffic: null` (no TomTom coverage). If the key is missing, or TomTom fails, the run still writes weather and air; places keep their last traffic value, and its `time` shows how old it is.
+
+Set up the key once:
+
+1. Create a free account at https://developer.tomtom.com (no credit card), then copy the API key from the dashboard.
+2. Store it in SSM Parameter Store as a SecureString. The Lambda reads it from there, so it is never in code, the template or the function settings:
+
+```bash
+aws ssm put-parameter --region us-east-1 --type SecureString --name /sound-of-the-city/tomtom-api-key --value '<your key>'
+```
+
+To rotate it, run the same command with `--overwrite`.
 
 ## Deploy
 
@@ -48,4 +66,6 @@ aws s3 cp s3://<BucketName>/world.json - | head -c 600
 ## Limits and cost
 
 - **Open-Meteo:** free, with no key, for non-commercial use only. It allows under 10,000 calls a day, 5,000 an hour and 600 a minute, and each place counts as a call. One run is 164 × 2 = 328 calls, so hourly runs come to about 7,900 a day. Don't schedule it more often than hourly.
+- **TomTom:** free up to 200,000 traffic flow tiles a month, no credit card. One tile per place per run is 164 × 24 × 31 ≈ 122,000 a month, plus a few for retries and local runs. Over the limit, TomTom answers 429; the run still writes weather and air, and places keep their last traffic value.
+- **SSM Parameter Store:** a standard SecureString with the default `aws/ssm` key is free.
 - **AWS:** 720 runs a month. That is well inside the Lambda, EventBridge Scheduler and S3 free tiers, so expect about $0 a month.

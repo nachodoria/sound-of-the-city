@@ -3,6 +3,7 @@ import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from "aws-
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
+import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import { NodejsFunction, OutputFormat } from "aws-cdk-lib/aws-lambda-nodejs";
@@ -11,6 +12,8 @@ import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
 import type { Construct } from "constructs";
 
 const WORLD_KEY = "world.json";
+/** SecureString with the TomTom API key. Created by hand (see infra/README.md), so the key never touches code. */
+const TOMTOM_KEY_PARAM = "/sound-of-the-city/tomtom-api-key";
 
 /**
  * The world data job: every hour a Lambda fetches the conditions of every place on the planet and writes
@@ -54,17 +57,22 @@ export class WorldDataStack extends Stack {
       architecture: lambda.Architecture.ARM_64,
       memorySize: 256,
       timeout: Duration.minutes(2),
-      environment: { BUCKET_NAME: bucket.bucketName, WORLD_KEY, NODE_OPTIONS: "--enable-source-maps" },
+      environment: { BUCKET_NAME: bucket.bucketName, WORLD_KEY, TOMTOM_KEY_PARAM, NODE_OPTIONS: "--enable-source-maps" },
       logGroup: new logs.LogGroup(this, "UpdateWorldLogs", {
         retention: logs.RetentionDays.TWO_WEEKS,
         removalPolicy: RemovalPolicy.DESTROY,
       }),
       bundling: { minify: true, sourceMap: true, target: "node22", format: OutputFormat.CJS },
-      description: "Fetches weather and air quality for every place and writes world.json",
+      description: "Fetches weather, air quality and traffic for every place and writes world.json",
     });
     // Only the one file: read the last version (the fallback when a fetch fails), write the new one
     bucket.grantRead(fn, WORLD_KEY);
     bucket.grantPut(fn, WORLD_KEY);
+    // Read only the TomTom key. The default aws/ssm KMS key decrypts it with no extra grant.
+    fn.addToRolePolicy(new iam.PolicyStatement({
+      actions: ["ssm:GetParameter"],
+      resources: [this.formatArn({ service: "ssm", resource: "parameter", resourceName: TOMTOM_KEY_PARAM.slice(1) })],
+    }));
 
     // Five past the hour: Open-Meteo's hourly air quality values are in by then
     new Schedule(this, "Hourly", {
