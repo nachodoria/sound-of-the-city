@@ -149,7 +149,7 @@ export default function Home() {
       />
 
       {selectedCity ? (
-        <div className="absolute bottom-4 left-4 z-20 w-[calc(100%-2rem)] sm:bottom-6 sm:left-6 sm:w-auto">
+        <div className="absolute inset-x-4 bottom-4 z-20 sm:inset-x-6 sm:bottom-6 lg:inset-x-8">
           <SoundscapePanel
             city={selectedCity}
             weather={selectedWeather}
@@ -161,7 +161,7 @@ export default function Home() {
         </div>
       ) : (
         audioUnlocked ? (
-          <p className="pointer-events-none absolute bottom-6 left-1/2 z-10 -translate-x-1/2 rounded-full border border-slate-700/70 bg-slate-950/70 px-4 py-2 text-center text-xs text-slate-300 backdrop-blur-md">
+          <p className="pixel-panel pointer-events-none absolute bottom-6 left-1/2 z-10 -translate-x-1/2 bg-[#07111c] px-4 py-2 text-center font-terminal text-xl text-slate-100">
             Hover a city to hear a preview, click it to listen
           </p>
         ) : (
@@ -169,7 +169,7 @@ export default function Home() {
           <button
             type="button"
             onClick={() => void engine.unlock().catch(() => undefined)}
-            className="absolute bottom-6 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-2 rounded-full bg-cyan-300 px-5 py-2.5 text-xs font-semibold text-slate-950 shadow-lg transition hover:bg-cyan-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200"
+            className="absolute bottom-6 left-1/2 z-10 inline-flex min-h-14 -translate-x-1/2 items-center gap-2 border-2 border-cyan-100 bg-cyan-300 px-5 py-3 text-center font-display text-[8px] leading-5 text-slate-950 shadow-[4px_4px_0_#030914] transition-colors hover:bg-cyan-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200 motion-reduce:transition-none"
           >
             <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" className="h-3.5 w-3.5"><path d="M7.5 2.5 4 5.5H1.5v5H4l3.5 3V2.5Zm3 2.2a4.5 4.5 0 0 1 0 6.6l-.9-.9a3.2 3.2 0 0 0 0-4.8l.9-.9Z" /></svg>
             Turn on sound, then hover a city

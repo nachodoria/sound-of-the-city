@@ -292,6 +292,9 @@ export class Composer {
       }
       if (sec.fill && kit.snare) [12, 13, 14, 15].forEach((pos, i) => add({ part: "snare", notes: [], step: at(pos), dur: 1, vel: 0.4 + i * 0.15 }));
     }
+    // Tone's per-instrument timelines require event times to be nondecreasing. Busy-road hi-hat fills are
+    // appended after the written pattern above, so restore chronological order before the engine schedules them.
+    events.sort((a, b) => a.step - b.step);
     return events;
   }
 }
