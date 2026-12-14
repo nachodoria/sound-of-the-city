@@ -10,7 +10,7 @@ Detailed context files are mirrored beside this index so Claude can retrieve the
 
 ## Retrieve detailed context when relevant
 
-- `system-design.md`: earlier system design. Its transit, traffic, and Bedrock flow is not implemented in the current `infra/` collector. Use source and `infra/README.md` for current behavior.
+- `system-design.md`: earlier system design. Its transit and Bedrock flow is not implemented; traffic is implemented differently (TomTom raster flow tiles, see `infra/README.md`). Use source and `infra/README.md` for current behavior.
 - `sound-design.md`: the implemented sound engine (live data → mood → band and genre → written parts).
 - `agent-toolkit-evidence.md`: historical installation/usage record, not a setup prerequisite. `aws-amplify-proof.png` is the available evidence image.
 - `infra/README.md`: operational guide for running and deploying the data job.
