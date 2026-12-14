@@ -6,7 +6,8 @@ import type { SoundRecipe } from "./recipe";
 type Tone = typeof ToneLib;
 type Disposable = { dispose(): unknown };
 
-const CROSSFADE_SECONDS = 4;
+/** City switches cut over fast with a short fade, so two songs never overlap for more than a moment. */
+const SWITCH_FADE_SECONDS = 0.35;
 const STOP_FADE_SECONDS = 1.2;
 const SAMPLE_BASE = "/samples/";
 
@@ -171,6 +172,16 @@ class Scene {
     this.stopped = true;
   }
 
+  /** Leave quickly: stop writing and looping, fade to silence and release every note still ringing at the end. */
+  cut(seconds: number) {
+    if (this.disposed) return;
+    this.stopped = true;
+    this.loop.stop();
+    this.fade(0, seconds);
+    const end = this.T.now() + seconds;
+    for (const player of Object.values(this.players)) player.releaseAll(end);
+  }
+
   fade(to: number, seconds: number) {
     this.output.gain.cancelScheduledValues(this.T.now());
     this.output.gain.rampTo(to, seconds);
@@ -240,12 +251,12 @@ const LEVELS: Record<Level, { gain: number; cutoff: number; ramp: number }> = {
   full: { gain: 0.85, cutoff: 20000, ramp: 1.8 },
 };
 
-/** Changes that are worth a crossfade; anything else keeps the current scene. */
+/** Changes that are worth switching songs for; anything else keeps the current scene. */
 export function recipeSignature(r: SoundRecipe): string {
   return `${r.cityId}|${r.mood.id}|${r.tempo}|${r.grit.toFixed(1)}|${r.wetness.toFixed(1)}|${r.progression.join("")}|${r.traffic?.stopGo.toFixed(1) ?? "-"}`;
 }
 
-/** The app's one sound engine. Tone.js loads on the first user gesture; city changes crossfade. */
+/** The app's one sound engine. Tone.js loads on the first user gesture; city changes cut over with a short fade. */
 class SoundEngine {
   private T: Tone | null = null;
   private master: ToneLib.Gain | null = null;
@@ -353,7 +364,6 @@ class SoundEngine {
     const transport = T.getTransport();
     const signature = recipeSignature(recipe);
     const wasSounding = this.level !== null && this.scene !== null;
-    const fade = level === "preview" ? 1.5 : CROSSFADE_SECONDS;
     const skipIntro = level === "preview";
 
     if (!(wasSounding && signature === this.sceneSignature)) {
@@ -366,20 +376,24 @@ class SoundEngine {
       this.scene = scene;
       this.sceneSignature = signature;
       if (previous && wasSounding) {
-        // The old song finishes the bar it has written while it fades; the new one starts on the next bar line
-        previous.stopWriting();
-        transport.bpm.value = recipe.tempo;
-        // Start on the next bar line of the running transport. ("@1m" would be read as audio-context seconds and
-        // land seconds late, leaving a gap of silence.) Music is already playing, so come in with the full band.
-        const barTicks = transport.PPQ * 4;
-        scene.start(`${Math.ceil((transport.ticks + 1) / barTicks) * barTicks}i`, true);
-        scene.fade(1, Math.min(fade, 1.5)); // fade in fast: the old song only has a bar or two left to play
-        previous.fade(0, fade);
+        // Switch songs on the spot: the old one fades out in a fraction of a second while the new one starts on
+        // its own first beat. (Letting the old song play out its bar overlapped two keys and tempos for seconds.)
+        // Anything still fading from an earlier switch goes now, so at most two songs ever sound at once.
+        for (const old of this.fadingOut) old.dispose();
+        this.fadingOut.clear();
+        previous.cut(SWITCH_FADE_SECONDS);
         this.fadingOut.add(previous);
         window.setTimeout(() => {
           previous.dispose();
           this.fadingOut.delete(previous);
-        }, (fade + 0.5) * 1000);
+        }, (SWITCH_FADE_SECONDS + 0.2) * 1000);
+        transport.stop();
+        transport.cancel();
+        transport.position = 0;
+        transport.bpm.value = recipe.tempo;
+        scene.start(0, true); // music is already playing: come in with the full band, no second intro
+        scene.fade(1, SWITCH_FADE_SECONDS);
+        transport.start("+0.05");
       } else {
         previous?.dispose();
         transport.stop();
@@ -419,6 +433,13 @@ class SoundEngine {
 let engine: SoundEngine | null = null;
 
 export function getSoundEngine(): SoundEngine {
-  engine ??= new SoundEngine();
+  if (!engine) {
+    // Only one engine may make sound per page. A hot reload in development re-runs this module and would
+    // otherwise leave the previous engine playing underneath the new one, so silence it first.
+    const host = globalThis as { __soundEngine?: { stop?: () => Promise<void> } };
+    void host.__soundEngine?.stop?.().catch(() => undefined);
+    engine = new SoundEngine();
+    host.__soundEngine = engine;
+  }
   return engine;
 }

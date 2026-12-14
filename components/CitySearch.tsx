@@ -3,8 +3,43 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import citiesData from "@/public/planet/data/cities.json";
 import type { City } from "@/components/planet/PixelPlanet";
+import { sunAltitude } from "@/components/planet/sun";
 
 const cities = citiesData as City[];
+
+/** Turn a pixel drawing ("#" = on) into one SVG path, one 1x1 square per pixel. */
+function pixelPath(rows: string[]): string {
+  let d = "";
+  rows.forEach((row, y) => [...row].forEach((cell, x) => { if (cell === "#") d += `M${x} ${y}h1v1h-1z`; }));
+  return d;
+}
+
+const ICONS = {
+  search: { size: 12, d: pixelPath([
+    "..####......", ".#....#.....", "#......#....", "#......#....", "#......#....", "#......#....",
+    ".#....#.....", "..####......", "......##....", ".......##...", "........##..", ".........##.",
+  ]) },
+  clear: { size: 8, d: pixelPath(["#......#", ".#....#.", "..#..#..", "...##...", "...##...", "..#..#..", ".#....#.", "#......#"]) },
+  sun: { size: 9, d: pixelPath(["....#....", ".#.....#.", "...###...", "..#####..", "#.#####.#", "..#####..", "...###...", ".#.....#.", "....#...."]) },
+  moon: { size: 9, d: pixelPath(["..####...", ".###.....", "###......", "###......", "###......", "###......", "###......", ".###.....", "..####..."]) },
+};
+
+function PixelIcon({ name, className = "" }: { name: keyof typeof ICONS; className?: string }) {
+  const icon = ICONS[name];
+  return (
+    <svg aria-hidden="true" viewBox={`0 0 ${icon.size} ${icon.size}`} className={className} fill="currentColor" shapeRendering="crispEdges">
+      <path d={icon.d} />
+    </svg>
+  );
+}
+
+/** The city's local time and whether the sun is up there right now, for the result list. */
+function localClock(city: City, now: Date) {
+  return {
+    time: new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: city.tz }).format(now),
+    isDay: sunAltitude(now, city.lat, city.lon) > 0,
+  };
+}
 
 type Props = {
   onSelectCity: (cityId: string) => void;
@@ -16,6 +51,7 @@ export function CitySearch({ onSelectCity, selectedCityId, className = "" }: Pro
   const [query, setQuery] = useState("");
   const [isOpen, setIsOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [focused, setFocused] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -117,91 +153,113 @@ export function CitySearch({ onSelectCity, selectedCityId, className = "" }: Pro
     }
   };
 
+  // Not typing and a city is playing: the bar shows which station you're tuned to instead of a placeholder.
+  const showTuned = !!selectedCity && !focused && !query;
+  const now = new Date();
+
   return (
-    <div ref={containerRef} className={`relative w-full max-w-md ${className}`}>
-      {/* Search Input Bar */}
-      <div className="relative flex items-center shadow-lg rounded-xl bg-slate-950/80 backdrop-blur-md border border-slate-700/70 focus-within:border-cyan-500/80 focus-within:ring-2 focus-within:ring-cyan-500/30 transition-all duration-200">
-        <div className="pl-3.5 text-slate-400">
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-          </svg>
-        </div>
+    <div ref={containerRef} className={`relative w-full max-w-md drop-shadow-float ${className}`}>
+      <div className="pixel-frame [--frame:var(--color-line)] hover:[--frame:var(--color-muted)] focus-within:[--frame:var(--color-accent)]">
+        <div className="pixel-fill relative flex min-h-12 items-center">
+          <PixelIcon name="search" className={`ml-4 h-4 w-4 shrink-0 transition-colors duration-(--duration-fast) ${focused ? "text-accent" : "text-muted"}`} />
 
-        <input
-          ref={inputRef}
-          type="text"
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setHighlightedIndex(0);
-            setIsOpen(true);
-          }}
-          onFocus={() => setIsOpen(true)}
-          onKeyDown={handleKeyDown}
-          placeholder={selectedCity ? `Selected: ${selectedCity.name}, ${selectedCity.country}` : "Locate a city (e.g. Tokyo, Paris)..."}
-          aria-label="Search city"
-          className="w-full bg-transparent px-3 py-2.5 text-sm text-slate-100 placeholder-slate-400 focus:outline-none"
-        />
-
-        {query ? (
-          <button
-            type="button"
-            onClick={() => {
-              setQuery("");
-              inputRef.current?.focus();
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setHighlightedIndex(0);
+              setIsOpen(true);
             }}
-            className="pr-3.5 text-slate-400 hover:text-slate-200 focus:outline-none"
-            aria-label="Clear search"
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        ) : (
-          <div className="pr-3 text-xs font-mono text-slate-400/70 pointer-events-none hidden sm:block select-none">
-            ⌘K
-          </div>
-        )}
+            onFocus={() => {
+              setFocused(true);
+              setIsOpen(true);
+            }}
+            onBlur={() => setFocused(false)}
+            onKeyDown={handleKeyDown}
+            placeholder={showTuned ? "" : selectedCity ? "Find another city" : "Find a city"}
+            aria-label="Search city"
+            role="combobox"
+            aria-expanded={isOpen && query.trim() !== ""}
+            aria-controls="city-results"
+            aria-autocomplete="list"
+            className="w-full bg-transparent px-3 py-3 text-body text-text caret-accent placeholder:text-muted focus:outline-none"
+          />
+
+          {showTuned && (
+            <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-11 right-12 flex items-center gap-2.5">
+              <span className="on-air h-2 w-2 shrink-0 bg-accent" />
+              <span className="truncate font-pixel text-lead leading-none text-text">{selectedCity.name}</span>
+              <span className="truncate text-small text-muted">{selectedCity.country}</span>
+            </span>
+          )}
+
+          {query ? (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                inputRef.current?.focus();
+              }}
+              className="focus-ring mr-0.5 grid min-h-11 min-w-11 shrink-0 place-items-center text-muted transition-colors duration-(--duration-fast) hover:text-text"
+              aria-label="Clear search"
+            >
+              <PixelIcon name="clear" className="h-3 w-3" />
+            </button>
+          ) : (
+            <kbd className="pointer-events-none mr-3 hidden shrink-0 border border-line px-1.5 font-pixel text-small leading-5 text-muted [@media(hover:hover)]:block">
+              /
+            </kbd>
+          )}
+        </div>
       </div>
 
-      {/* Autocomplete Dropdown */}
       {isOpen && query.trim() !== "" && (
-        <div className="absolute top-full left-0 right-0 mt-2 py-1.5 bg-slate-900/95 backdrop-blur-lg border border-slate-700/80 rounded-xl shadow-2xl z-50 overflow-hidden max-h-80 overflow-y-auto">
-          {results.length > 0 ? (
-            results.map((city, index) => {
-              const isSelected = city.id === selectedCityId;
-              const isHighlighted = index === highlightedIndex;
+        <div className="pixel-frame absolute left-0 right-0 top-full z-50 mt-2">
+          <div id="city-results" role="listbox" aria-label="Matching cities" className="pixel-fill max-h-80 overflow-y-auto p-1">
+            {results.length > 0 ? (
+              results.map((city, index) => {
+                const isSelected = city.id === selectedCityId;
+                const isHighlighted = index === highlightedIndex;
+                const clock = localClock(city, now);
 
-              return (
-                <button
-                  key={city.id}
-                  type="button"
-                  onClick={() => handleSelect(city)}
-                  onMouseEnter={() => setHighlightedIndex(index)}
-                  className={`w-full text-left px-4 py-2.5 flex items-center justify-between text-sm transition-colors cursor-pointer ${
-                    isHighlighted ? "bg-cyan-950/60 text-cyan-200" : "text-slate-200 hover:bg-slate-800/60"
-                  }`}
-                >
-                  <div className="flex items-center space-x-2.5 min-w-0">
-                    <svg className={`w-4 h-4 shrink-0 ${isSelected ? "text-cyan-400" : "text-slate-400"}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-                    </svg>
-                    <span className="font-medium truncate">{city.name}</span>
-                    <span className="text-xs text-slate-400 truncate">({city.country})</span>
-                  </div>
-
-                  <span className="text-[11px] font-mono text-slate-400 ml-2 shrink-0 bg-slate-800/80 px-2 py-0.5 rounded border border-slate-700/50">
-                    {city.tz.split("/")[1]?.replace(/_/g, " ") || city.tz}
-                  </span>
-                </button>
-              );
-            })
-          ) : (
-            <div className="px-4 py-3 text-xs text-slate-400 text-center">
-              No cities found matching &quot;<span className="text-slate-200 font-medium">{query}</span>&quot;
-            </div>
-          )}
+                return (
+                  <button
+                    key={city.id}
+                    type="button"
+                    onClick={() => handleSelect(city)}
+                    role="option"
+                    aria-selected={isHighlighted}
+                    onMouseEnter={() => setHighlightedIndex(index)}
+                    className={`focus-ring relative flex min-h-12 w-full items-center gap-3 py-2 pl-4 pr-3 text-left transition-colors duration-(--duration-fast) ${
+                      isHighlighted ? "bg-raised" : ""
+                    }`}
+                  >
+                    {/* The highlighted row gets an amber pixel bar, like a station marker on a dial */}
+                    <span aria-hidden="true" className={`absolute inset-y-2 left-1 w-1 ${isHighlighted ? "bg-accent" : "bg-transparent"}`} />
+                    <span className="min-w-0 flex-1 truncate">
+                      <span className="text-body font-semibold text-text">{city.name}</span>
+                      <span className="ml-2 text-small text-muted">{city.country}</span>
+                    </span>
+                    {isSelected ? (
+                      <span className="shrink-0 text-caption text-accent">Playing</span>
+                    ) : (
+                      <span className="flex shrink-0 items-center gap-1.5 text-small tabular-nums text-muted">
+                        <PixelIcon name={clock.isDay ? "sun" : "moon"} className={`h-3 w-3 ${clock.isDay ? "text-warn" : "text-muted"}`} />
+                        {clock.time}
+                        <span className="sr-only">{clock.isDay ? ", daytime" : ", night"}</span>
+                      </span>
+                    )}
+                  </button>
+                );
+              })
+            ) : (
+              <p className="px-4 py-3 text-small text-muted">
+                No city called &ldquo;<span className="text-text">{query}</span>&rdquo; yet. Try a nearby big city or the country name.
+              </p>
+            )}
+          </div>
         </div>
       )}
     </div>

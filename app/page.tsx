@@ -124,22 +124,15 @@ export default function Home() {
 
   let dataMessage: string | undefined;
   if (worldStatus === "loading") {
-    dataMessage = "Loading current weather…";
+    dataMessage = "Loading live readings…";
   } else if (worldStatus === "error") {
-    dataMessage = "Weather feed unavailable; playing a neutral soundscape. Configure NEXT_PUBLIC_WORLD_DATA_URL to connect it.";
+    dataMessage = "Live readings couldn't load, so this is a calm default mix. Reload the page to try again.";
   } else if (!selectedWeather) {
-    dataMessage = "No current weather for this place; using a neutral soundscape.";
+    dataMessage = "There's no live weather for this city right now, so this is a calm default mix.";
   }
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-[#05060f] select-none">
-      <div className="absolute left-1/2 top-4 z-20 w-full max-w-md -translate-x-1/2 px-4">
-        <CitySearch
-          selectedCityId={selectedCityId}
-          onSelectCity={setSelectedCityId}
-        />
-      </div>
-
+    <div className="fixed inset-0 overflow-hidden bg-ink select-none">
       <PixelPlanet
         className="h-full w-full"
         selectedCityId={selectedCityId}
@@ -148,8 +141,21 @@ export default function Home() {
         onDeselect={() => setSelectedCityId(null)}
       />
 
+      {/* Top bar: what this is, then the way to find a city */}
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col gap-3 p-4 sm:p-6 lg:flex-row lg:items-start lg:justify-between lg:p-8">
+        <div className={`max-w-[22rem] ${selectedCity ? "hidden lg:block" : ""}`}>
+          <p className="font-pixel text-lead text-text lg:text-title">Sound of the City</p>
+          <p className="mt-1 text-small text-balance text-muted">Every city plays live music made from its weather, air and traffic.</p>
+        </div>
+        <CitySearch
+          className="pointer-events-auto lg:w-[22rem]"
+          selectedCityId={selectedCityId}
+          onSelectCity={setSelectedCityId}
+        />
+      </header>
+
       {selectedCity ? (
-        <div className="absolute bottom-4 left-4 z-20 w-[calc(100%-2rem)] sm:bottom-6 sm:left-6 sm:w-auto">
+        <div className="absolute inset-x-0 bottom-0 z-20 flex justify-center lg:inset-x-auto lg:bottom-8 lg:left-8 lg:block">
           <SoundscapePanel
             city={selectedCity}
             weather={selectedWeather}
@@ -160,21 +166,24 @@ export default function Home() {
           />
         </div>
       ) : (
-        audioUnlocked ? (
-          <p className="pointer-events-none absolute bottom-6 left-1/2 z-10 -translate-x-1/2 rounded-full border border-slate-700/70 bg-slate-950/70 px-4 py-2 text-center text-xs text-slate-300 backdrop-blur-md">
-            Hover a city to hear a preview, click it to listen
-          </p>
-        ) : (
-          // Browsers block sound until a click, tap or key press; this is the obvious one to make.
-          <button
-            type="button"
-            onClick={() => void engine.unlock().catch(() => undefined)}
-            className="absolute bottom-6 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-2 rounded-full bg-cyan-300 px-5 py-2.5 text-xs font-semibold text-slate-950 shadow-lg transition hover:bg-cyan-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200"
-          >
-            <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" className="h-3.5 w-3.5"><path d="M7.5 2.5 4 5.5H1.5v5H4l3.5 3V2.5Zm3 2.2a4.5 4.5 0 0 1 0 6.6l-.9-.9a3.2 3.2 0 0 0 0-4.8l.9-.9Z" /></svg>
-            Turn on sound, then hover a city
-          </button>
-        )
+        <div className="absolute inset-x-4 bottom-6 z-10 flex justify-center sm:bottom-8">
+          {audioUnlocked ? (
+            <p className="pointer-events-none rounded-full border border-line bg-surface/90 px-4 py-2 text-center text-small text-text">
+              <span className="[@media(hover:hover)]:hidden">Tap a city to listen.</span>
+              <span className="hidden [@media(hover:hover)]:inline">Hover a city to hear it. Click to stay and listen.</span>
+            </p>
+          ) : (
+            // Browsers block sound until a click, tap or key press; this is the obvious one to make.
+            <button
+              type="button"
+              onClick={() => void engine.unlock().catch(() => undefined)}
+              className="focus-ring inline-flex min-h-12 items-center gap-2.5 rounded-control bg-accent px-5 text-body font-semibold text-accent-ink shadow-float transition-colors duration-(--duration-fast) ease-out hover:bg-accent-hover active:translate-y-px"
+            >
+              <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" className="h-4 w-4"><path d="M7.5 2.5 4 5.5H1.5v5H4l3.5 3V2.5Zm3 2.2a4.5 4.5 0 0 1 0 6.6l-.9-.9a3.2 3.2 0 0 0 0-4.8l.9-.9Z" /></svg>
+              Turn on sound
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

@@ -3,7 +3,7 @@
 ## Structure and checks
 - `app/` is the Next.js 16 App Router app; `app/page.tsx` composes the browser-only Three.js planet and Tone.js sound engine. Feature code lives in `components/planet/` and `components/soundscape/`.
 - `public/planet/data/cities.json` is the shared city-ID source for the browser and `infra/`. `infra/` is a separate AWS CDK package with its own `package.json`, lockfile, and TypeScript config; root lint/typecheck exclude it.
-- Install with `npm ci`. Root checks: `npm run lint`, `npx tsc --noEmit`, `npm run build`. There is no root test script.
+- Install with `npm ci`. Root checks: `npm run lint`, `npx tsc --noEmit`, `npm run build`. Focused sound scheduler regression: `node --test scripts/tests/sound-schedule-order.test.mjs`; there is no general test suite.
 - In `infra/`, install with `npm ci` and run `npm run typecheck`; for CDK changes run `npm run synth` then review `npm run diff` from that directory. Deploy only when explicitly requested.
 
 ## Data and generated assets

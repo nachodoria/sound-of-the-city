@@ -4,11 +4,12 @@ export function createNameTag(container: HTMLElement) {
   el.setAttribute("aria-hidden", "true");
   Object.assign(el.style, {
     position: "absolute", left: "0", top: "0", pointerEvents: "none", zIndex: "1", whiteSpace: "nowrap",
-    font: "12px/1.35 Silkscreen, 'Press Start 2P', monospace", color: "#f4f7ff", background: "#0b1130",
-    border: "2px solid #ffd65c", boxShadow: "3px 3px 0 #000", padding: "5px 8px 4px", display: "none",
+    // Same tokens as the app UI (app/globals.css): pixel type for the name, the legible sans for the time.
+    font: "600 15px/1.25 var(--font-pixel)", color: "var(--color-text)", background: "var(--color-ink)",
+    border: "2px solid var(--color-accent)", borderRadius: "var(--radius-control)", padding: "6px 10px", display: "none",
   } as Partial<CSSStyleDeclaration>);
   const name = document.createElement("div"), meta = document.createElement("div");
-  meta.style.opacity = "0.78"; meta.style.fontSize = "10px";
+  Object.assign(meta.style, { font: "400 13px/1.3 var(--font-sans)", color: "var(--color-muted)", marginTop: "2px" });
   el.append(name, meta);
   container.appendChild(el);
   let key = "";

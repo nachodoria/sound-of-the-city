@@ -1,26 +1,142 @@
 @import "tailwindcss";
 
+/*
+ * Sound of the City design tokens ("City lights").
+ * Night-blue neutrals do the work; streetlight amber is the one accent,
+ * the same light the cities give off on the planet's dark side.
+ * Every component uses these: no one-off hex values, sizes or timings.
+ */
+@theme static {
+  /* Color roles */
+  --color-ink: #0b1330;          /* page background, the night sky */
+  --color-surface: #131e45;      /* cards and sheets */
+  --color-raised: #1b2858;       /* hover fills, inputs on a surface */
+  --color-line: #2a3a75;         /* borders and dividers */
+  --color-text: #eef1ff;         /* primary text, 15.6:1 on surface */
+  --color-muted: #a3aed6;        /* secondary text, 7.4:1 on surface */
+  --color-accent: #ffb547;       /* streetlight amber: play, selection, focus */
+  --color-accent-hover: #ffc56e;
+  --color-accent-ink: #1f1300;   /* text on amber, 11:1 */
+  --color-ok: #5bd69a;
+  --color-warn: #f2c94c;
+  --color-error: #ff7a7a;
+
+  /* Type: Pixelify Sans only for the mood name and the wordmark; Atkinson Hyperlegible Next for everything else */
+  --font-pixel: var(--font-pixelify), ui-monospace, monospace;
+  --font-sans: var(--font-atkinson), ui-sans-serif, system-ui, sans-serif;
+
+  /* Type scale (6 steps, ratio ~1.25 from 16px) */
+  --text-caption: 0.8125rem;   /* 13px: timestamps, fine print */
+  --text-caption--line-height: 1.125rem;
+  --text-small: 0.9375rem;     /* 15px: secondary text, labels */
+  --text-small--line-height: 1.375rem;
+  --text-body: 1.0625rem;      /* 17px: body */
+  --text-body--line-height: 1.5rem;
+  --text-lead: 1.375rem;       /* 22px: city name, readouts */
+  --text-lead--line-height: 1.75rem;
+  --text-title: 2rem;          /* 32px: mood name on phones */
+  --text-title--line-height: 2.25rem;
+  --text-display: 2.75rem;     /* 44px: mood name */
+  --text-display--line-height: 2.875rem;
+
+  /* Radii: small for controls, large for the one card/sheet */
+  --radius-control: 0.375rem;
+  --radius-card: 1rem;
+
+  /* One shadow, for things that float over the planet (drop-shadow version for clipped pixel frames) */
+  --shadow-float: 0 1.5rem 3rem -1rem rgb(2 5 20 / 0.7);
+  --drop-shadow-float: 0 1rem 1.25rem rgb(2 5 20 / 0.6);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 150ms;
+  --duration-base: 220ms;
+}
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  color-scheme: dark;
+  /* Pixel cursors: a round ring on the 2px pixel grid, outlined in ink so it reads on land, sea and space.
+     Amber ring + dot = something you can click (a city, a button). Smaller ring = dragging the planet. */
+  --cursor-default: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' shape-rendering='crispEdges'><path fill='%230b1330' d='M0 6h2v2h-2zM0 8h2v2h-2zM0 10h2v2h-2zM0 12h2v2h-2zM0 14h2v2h-2zM0 16h2v2h-2zM2 2h2v2h-2zM2 4h2v2h-2zM2 6h2v2h-2zM2 16h2v2h-2zM2 18h2v2h-2zM2 20h2v2h-2zM4 2h2v2h-2zM4 20h2v2h-2zM6 0h2v2h-2zM6 2h2v2h-2zM6 20h2v2h-2zM6 22h2v2h-2zM8 0h2v2h-2zM8 22h2v2h-2zM10 0h2v2h-2zM10 22h2v2h-2zM12 0h2v2h-2zM12 22h2v2h-2zM14 0h2v2h-2zM14 22h2v2h-2zM16 0h2v2h-2zM16 2h2v2h-2zM16 20h2v2h-2zM16 22h2v2h-2zM18 2h2v2h-2zM18 20h2v2h-2zM20 2h2v2h-2zM20 4h2v2h-2zM20 6h2v2h-2zM20 16h2v2h-2zM20 18h2v2h-2zM20 20h2v2h-2zM22 6h2v2h-2zM22 8h2v2h-2zM22 10h2v2h-2zM22 12h2v2h-2zM22 14h2v2h-2zM22 16h2v2h-2zM4 8h2v2h-2zM4 10h2v2h-2zM4 12h2v2h-2zM4 14h2v2h-2zM6 6h2v2h-2zM6 8h2v2h-2zM6 14h2v2h-2zM6 16h2v2h-2zM8 4h2v2h-2zM8 6h2v2h-2zM8 16h2v2h-2zM8 18h2v2h-2zM10 4h2v2h-2zM10 18h2v2h-2zM12 4h2v2h-2zM12 18h2v2h-2zM14 4h2v2h-2zM14 6h2v2h-2zM14 16h2v2h-2zM14 18h2v2h-2zM16 6h2v2h-2zM16 8h2v2h-2zM16 14h2v2h-2zM16 16h2v2h-2zM18 8h2v2h-2zM18 10h2v2h-2zM18 12h2v2h-2zM18 14h2v2h-2z'/><path fill='%23eef1ff' d='M2 8h2v2h-2zM2 10h2v2h-2zM2 12h2v2h-2zM2 14h2v2h-2zM4 4h2v2h-2zM4 6h2v2h-2zM4 16h2v2h-2zM4 18h2v2h-2zM6 4h2v2h-2zM6 18h2v2h-2zM8 2h2v2h-2zM8 20h2v2h-2zM10 2h2v2h-2zM10 20h2v2h-2zM12 2h2v2h-2zM12 20h2v2h-2zM14 2h2v2h-2zM14 20h2v2h-2zM16 4h2v2h-2zM16 18h2v2h-2zM18 4h2v2h-2zM18 6h2v2h-2zM18 16h2v2h-2zM18 18h2v2h-2zM20 8h2v2h-2zM20 10h2v2h-2zM20 12h2v2h-2zM20 14h2v2h-2z'/></svg>") 12 12 , auto;
+  --cursor-pointer: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' shape-rendering='crispEdges'><path fill='%230b1330' d='M0 6h2v2h-2zM0 8h2v2h-2zM0 10h2v2h-2zM0 12h2v2h-2zM0 14h2v2h-2zM0 16h2v2h-2zM2 2h2v2h-2zM2 4h2v2h-2zM2 6h2v2h-2zM2 16h2v2h-2zM2 18h2v2h-2zM2 20h2v2h-2zM4 2h2v2h-2zM4 20h2v2h-2zM6 0h2v2h-2zM6 2h2v2h-2zM6 20h2v2h-2zM6 22h2v2h-2zM8 0h2v2h-2zM8 22h2v2h-2zM10 0h2v2h-2zM10 22h2v2h-2zM12 0h2v2h-2zM12 22h2v2h-2zM14 0h2v2h-2zM14 22h2v2h-2zM16 0h2v2h-2zM16 2h2v2h-2zM16 20h2v2h-2zM16 22h2v2h-2zM18 2h2v2h-2zM18 20h2v2h-2zM20 2h2v2h-2zM20 4h2v2h-2zM20 6h2v2h-2zM20 16h2v2h-2zM20 18h2v2h-2zM20 20h2v2h-2zM22 6h2v2h-2zM22 8h2v2h-2zM22 10h2v2h-2zM22 12h2v2h-2zM22 14h2v2h-2zM22 16h2v2h-2zM4 8h2v2h-2zM4 10h2v2h-2zM4 12h2v2h-2zM4 14h2v2h-2zM6 6h2v2h-2zM6 8h2v2h-2zM6 14h2v2h-2zM6 16h2v2h-2zM8 4h2v2h-2zM8 6h2v2h-2zM8 16h2v2h-2zM8 18h2v2h-2zM10 4h2v2h-2zM10 18h2v2h-2zM12 4h2v2h-2zM12 18h2v2h-2zM14 4h2v2h-2zM14 6h2v2h-2zM14 16h2v2h-2zM14 18h2v2h-2zM16 6h2v2h-2zM16 8h2v2h-2zM16 14h2v2h-2zM16 16h2v2h-2zM18 8h2v2h-2zM18 10h2v2h-2zM18 12h2v2h-2zM18 14h2v2h-2z'/><path fill='%23ffb547' d='M2 8h2v2h-2zM2 10h2v2h-2zM2 12h2v2h-2zM2 14h2v2h-2zM4 4h2v2h-2zM4 6h2v2h-2zM4 16h2v2h-2zM4 18h2v2h-2zM6 4h2v2h-2zM6 18h2v2h-2zM8 2h2v2h-2zM8 20h2v2h-2zM10 2h2v2h-2zM10 20h2v2h-2zM12 2h2v2h-2zM12 20h2v2h-2zM14 2h2v2h-2zM14 20h2v2h-2zM16 4h2v2h-2zM16 18h2v2h-2zM18 4h2v2h-2zM18 6h2v2h-2zM18 16h2v2h-2zM18 18h2v2h-2zM20 8h2v2h-2zM20 10h2v2h-2zM20 12h2v2h-2zM20 14h2v2h-2zM10 10h2v2h-2zM12 10h2v2h-2zM10 12h2v2h-2zM12 12h2v2h-2z'/></svg>") 12 12 , pointer;
+  --cursor-grabbing: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20' shape-rendering='crispEdges'><path fill='%230b1330' d='M0 4h2v2h-2zM0 6h2v2h-2zM0 8h2v2h-2zM0 10h2v2h-2zM0 12h2v2h-2zM0 14h2v2h-2zM2 2h2v2h-2zM2 4h2v2h-2zM2 14h2v2h-2zM2 16h2v2h-2zM4 0h2v2h-2zM4 2h2v2h-2zM4 16h2v2h-2zM4 18h2v2h-2zM6 0h2v2h-2zM6 18h2v2h-2zM8 0h2v2h-2zM8 18h2v2h-2zM10 0h2v2h-2zM10 18h2v2h-2zM12 0h2v2h-2zM12 18h2v2h-2zM14 0h2v2h-2zM14 2h2v2h-2zM14 16h2v2h-2zM14 18h2v2h-2zM16 2h2v2h-2zM16 4h2v2h-2zM16 14h2v2h-2zM16 16h2v2h-2zM18 4h2v2h-2zM18 6h2v2h-2zM18 8h2v2h-2zM18 10h2v2h-2zM18 12h2v2h-2zM18 14h2v2h-2zM4 6h2v2h-2zM4 8h2v2h-2zM4 10h2v2h-2zM4 12h2v2h-2zM6 4h2v2h-2zM6 6h2v2h-2zM6 12h2v2h-2zM6 14h2v2h-2zM8 4h2v2h-2zM8 14h2v2h-2zM10 4h2v2h-2zM10 14h2v2h-2zM12 4h2v2h-2zM12 6h2v2h-2zM12 12h2v2h-2zM12 14h2v2h-2zM14 6h2v2h-2zM14 8h2v2h-2zM14 10h2v2h-2zM14 12h2v2h-2z'/><path fill='%23eef1ff' d='M2 6h2v2h-2zM2 8h2v2h-2zM2 10h2v2h-2zM2 12h2v2h-2zM4 4h2v2h-2zM4 14h2v2h-2zM6 2h2v2h-2zM6 16h2v2h-2zM8 2h2v2h-2zM8 16h2v2h-2zM10 2h2v2h-2zM10 16h2v2h-2zM12 2h2v2h-2zM12 16h2v2h-2zM14 4h2v2h-2zM14 14h2v2h-2zM16 6h2v2h-2zM16 8h2v2h-2zM16 10h2v2h-2zM16 12h2v2h-2z'/></svg>") 10 10 , grabbing;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  cursor: var(--cursor-default);
+  background: var(--color-ink);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-feature-settings: "tnum" 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Clickable things get the amber cursor; text fields keep the text caret */
+:where(a[href], button:not(:disabled), summary, label[for], [role="option"]) {
+  cursor: var(--cursor-pointer);
+}
+
+@layer components {
+  /*
+   * Pixel frame: a 2px border with stepped pixel corners, like the planet's pixel art.
+   * The frame colour shows through a 2px gap around the inner fill; both are clipped to the same stepped shape.
+   * Set --frame to recolour it (hover, focus).
+   */
+  .pixel-frame {
+    --frame: var(--color-line);
+    --step: 2px;
+    background: var(--frame);
+    padding: var(--step);
+    transition: background-color var(--duration-fast) var(--ease-out);
+  }
+  .pixel-frame,
+  .pixel-frame > .pixel-fill {
+    clip-path: polygon(
+      0 calc(var(--step) * 2), var(--step) calc(var(--step) * 2), var(--step) var(--step), calc(var(--step) * 2) var(--step), calc(var(--step) * 2) 0,
+      calc(100% - var(--step) * 2) 0, calc(100% - var(--step) * 2) var(--step), calc(100% - var(--step)) var(--step), calc(100% - var(--step)) calc(var(--step) * 2), 100% calc(var(--step) * 2),
+      100% calc(100% - var(--step) * 2), calc(100% - var(--step)) calc(100% - var(--step) * 2), calc(100% - var(--step)) calc(100% - var(--step)), calc(100% - var(--step) * 2) calc(100% - var(--step)), calc(100% - var(--step) * 2) 100%,
+      calc(var(--step) * 2) 100%, calc(var(--step) * 2) calc(100% - var(--step)), var(--step) calc(100% - var(--step)), var(--step) calc(100% - var(--step) * 2), 0 calc(100% - var(--step) * 2)
+    );
+  }
+  .pixel-frame > .pixel-fill {
+    background: var(--color-surface);
+  }
+
+  /* Visible keyboard focus everywhere, in the accent */
+  .focus-ring:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  /* The details disclosure: no default marker */
+  .disclosure > summary { list-style: none; }
+  .disclosure > summary::-webkit-details-marker { display: none; }
+
+  /* The one orchestrated moment: the card rises in when a city is picked */
+  .rise-in {
+    animation: rise-in var(--duration-base) var(--ease-out) both;
+  }
+
+  /* A soft breathing lamp beside the play button while music plays */
+  .on-air {
+    animation: on-air 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(0.75rem); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes on-air {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(255 181 71 / 0.55); }
+  50% { box-shadow: 0 0 0 0.375rem rgb(255 181 71 / 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
 }
