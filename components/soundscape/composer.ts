@@ -103,12 +103,21 @@ export class Composer {
   private lastBass = 40;
 
   constructor(private readonly r: SoundRecipe) {
-    this.genre = GENRES[r.band.genre];
+    // The genre's written parts, played with this hour's feel and the city's own melody rhythm
+    const base = GENRES[r.band.genre];
+    this.genre = { ...base, swing: r.swing, swingUnit: r.swingUnit, phrase: r.phrase.length ? r.phrase : base.phrase };
     this.melody = this.writeMelody();
   }
 
   private midi(degree: number, base = this.r.rootMidi) {
     return degreeToMidi(base, this.r.scale, degree);
+  }
+
+  /** Scale degree nearest to a MIDI note (for ornaments). */
+  private degreeOf(midi: number): number {
+    let best = 0;
+    for (let d = -14; d < 28; d++) if (Math.abs(this.midi(d) - midi) < Math.abs(this.midi(best) - midi)) best = d;
+    return best;
   }
 
   private chordAt(bar: number) {
@@ -121,8 +130,8 @@ export class Composer {
   }
 
   /**
-   * The city's 4-bar hook, written once: chord tones on strong beats, steps and skips in between, a contour
-   * picked from the city's seed. The second time round (A') it ends on the home note.
+   * The city's 4-bar hook: the rhythm comes from the city motif (its name's syllables), and each note prefers the
+   * motif's step or skip while landing on chord tones on strong beats. The second time round (A') it ends home.
    */
   private writeMelody() {
     const r = this.r;
@@ -133,16 +142,14 @@ export class Composer {
       const m = this.midi(d);
       if (m >= lo && m <= hi) inRange.push(d);
     }
-    const shape = Math.floor(rand(r.seed, 1) * 3); // 0 arch, 1 falling, 2 wave
     const phrase = this.genre.phrase;
     const out: { at: number; dur: number; degree: number }[] = [];
-    let cur = inRange[Math.floor(inRange.length * (0.35 + rand(r.seed, 2) * 0.3))];
+    let cur = inRange[Math.floor(inRange.length * (0.35 + rand(r.songSeed, 2) * 0.3))];
     phrase.forEach((hit, i) => {
       const chord = chordDegrees(this.chordAt(Math.floor(hit.at / 16)), this.genre.sevenths).slice(0, 3);
       const isChordTone = (d: number) => chord.some((c) => ((d - c) % 7 + 7) % 7 === 0);
       const strong = hit.at % 8 === 0 || hit.dur >= 6;
-      const t = i / Math.max(1, phrase.length - 1);
-      const wantUp = shape === 0 ? t < 0.5 : shape === 1 ? t < 0.15 : Math.floor(t * 4) % 2 === 0;
+      const want = r.contour[i] ?? 0;
       let best = cur;
       let bestScore = Infinity;
       for (const d of inRange) {
@@ -151,9 +158,9 @@ export class Composer {
         let score = Math.abs(move) * (strong ? 0.6 : 1);
         if (strong && !isChordTone(d)) score += 6;
         if (!strong && Math.abs(move) > 2 && !isChordTone(d)) score += 4;
-        if (i > 0 && (move > 0) !== wantUp && move !== 0) score += 1.5;
+        if (i > 0) score += Math.abs(move - want) * 1.1;
         if (Math.abs(move) > 4) score += 5;
-        score += rand(r.seed, 10 + i * 7 + d) * 0.9;
+        score += rand(r.songSeed, 10 + i * 7 + d) * 0.9;
         if (i === 0) score = isChordTone(d) ? Math.abs(d - cur) : 99;
         if (score < bestScore) {
           bestScore = score;
@@ -189,10 +196,12 @@ export class Composer {
     const pcs = this.chordPitchClasses(degree);
     const ab = bar % 2;
     const busy = r.traffic ? Math.min(1, r.traffic.congestion / 0.6) : r.energy;
-    const human = (n: number) => 1 + (rand(r.seed, bar * 101 + n) - 0.5) * 0.12;
+    const human = (n: number) => 1 + (rand(r.songSeed, bar * 101 + n) - 0.5) * 0.12;
+    // Sparse hours drop some weaker hits (never the downbeat); busy ones keep everything
+    const keep = (n: number, vel = 0.7) => vel >= 0.9 || r.density >= 1 || rand(r.songSeed, bar * 211 + n) < r.density + (vel - 0.5);
 
     // Stop-and-go traffic: some bars stop dead on beat 4, the whole band together.
-    const brake = sec.intro === 2 && !sec.breakdown && !sec.fill && r.traffic !== null && rand(r.seed, bar * 13 + 5) < r.traffic.stopGo * 0.5;
+    const brake = sec.intro === 2 && !sec.breakdown && !sec.fill && r.traffic !== null && rand(r.songSeed, bar * 13 + 5) < r.traffic.stopGo * 0.5;
     const add = (e: NoteEvent) => {
       if (brake && e.step >= 12) return;
       if (brake) e.dur = Math.min(e.dur, 12 - e.step);
@@ -209,6 +218,7 @@ export class Composer {
     if (comp.kind === "hits") {
       for (const hit of comp.bars[ab]) {
         if (sec.intro === 0 && hit.at !== 0 && hit.at !== 10) continue;
+        if (hit.at !== 0 && !keep(hit.at, hit.vel ?? 1)) continue;
         add({ part: "chords", notes: voicing, step: at(hit.at), dur: hit.dur, vel: 0.6 * (hit.vel ?? 1) * human(hit.at) });
       }
     } else if (comp.kind === "strum") {
@@ -266,6 +276,10 @@ export class Composer {
       for (const n of this.melody) {
         if (Math.floor(n.at / 16) !== inSection) continue;
         const pos = n.at % 16;
+        // Ornament: a quick grace note from a step above into some long notes (bends, turns and slides in spirit)
+        if (n.dur >= 4 && pos >= 1 && rand(r.songSeed, bar * 31 + pos) < r.ornament) {
+          add({ part: "lead", notes: [this.midi(this.degreeOf(n.midi[0]) + 1)], step: at(pos) - 0.5, dur: 0.5, vel: 0.45 * human(90 + pos) });
+        }
         add({ part: "lead", notes: n.midi, step: at(pos), dur: n.dur, vel: (pos % 4 === 0 ? 0.72 : 0.62) * human(60 + pos) });
       }
     }
@@ -283,17 +297,18 @@ export class Composer {
           if (c === "g" && busy < 0.25 && voiceName !== "kick" && voiceName !== "rim") continue; // empty roads: lighter hats
           if (sec.fill && voiceName === "snare" && pos >= 12) continue; // the fill takes over
           const vel = (c === "X" ? 0.95 : c === "x" ? 0.7 : 0.35) * human(70 + pos) * (light ? 0.7 : 1);
+          if (c !== "X" && voiceName !== "kick" && !keep(300 + pos * 7 + voiceName.length, vel)) continue;
           add({ part: voiceName, notes: [], step: at(pos), dur: 1, vel });
         }
       }
       // Busy roads: extra 16th hats between the written ones
       if (busy > 0.55 && kit.hat && !sec.breakdown && sec.intro === 2) {
-        for (let pos = 1; pos < 16; pos += 2) if (kit.hat[ab][pos] === "." && rand(r.seed, bar * 17 + pos) < (busy - 0.5)) add({ part: "hat", notes: [], step: at(pos), dur: 1, vel: 0.25 });
+        for (let pos = 1; pos < 16; pos += 2) if (kit.hat[ab][pos] === "." && rand(r.songSeed, bar * 17 + pos) < (busy - 0.5) * r.density) add({ part: "hat", notes: [], step: at(pos), dur: 1, vel: 0.25 });
       }
       if (sec.fill && kit.snare) [12, 13, 14, 15].forEach((pos, i) => add({ part: "snare", notes: [], step: at(pos), dur: 1, vel: 0.4 + i * 0.15 }));
     }
     // Tone's per-instrument timelines require event times to be nondecreasing. Busy-road hi-hat fills are
-    // appended after the written pattern above, so restore chronological order before the engine schedules them.
+    // appended after the written pattern above, so restore chronological order before the engine schedules them (grace notes also land just before their note).
     events.sort((a, b) => a.step - b.step);
     return events;
   }

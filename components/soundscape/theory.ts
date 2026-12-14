@@ -8,6 +8,7 @@ export type Scale =
   | "aeolian"
   | "phrygian"
   | "phrygianDominant"
+  | "harmonicMinor"
   | "majorPentatonic"
   | "minorPentatonic";
 
@@ -20,6 +21,7 @@ export const SCALES: Record<Scale, { label: string; intervals: number[]; minor: 
   aeolian: { label: "minor", intervals: [0, 2, 3, 5, 7, 8, 10], minor: true },
   phrygian: { label: "phrygian", intervals: [0, 1, 3, 5, 7, 8, 10], minor: true },
   phrygianDominant: { label: "phrygian dominant", intervals: [0, 1, 4, 5, 7, 8, 10], minor: true },
+  harmonicMinor: { label: "harmonic minor", intervals: [0, 2, 3, 5, 7, 8, 11], minor: true },
   minorPentatonic: { label: "minor pentatonic", intervals: [0, 3, 5, 7, 10], minor: true },
 };
 
@@ -40,6 +42,13 @@ export function cityKey(seed: number, scale: Scale): MusicalKey {
     pitchClass,
     name: `${NOTE_NAMES[pitchClass]} ${SCALES[scale].label}`,
   };
+}
+
+/** The key for a home pitch class played in a scale (the city's tonic stays; the hour's mode changes). */
+export function keyFor(pitchClass: number, scale: Scale): MusicalKey {
+  const minor = SCALES[scale].minor;
+  const number = (minor ? CAMELOT_MINOR : CAMELOT_MAJOR).indexOf(pitchClass) + 1;
+  return { camelot: `${number}${minor ? "A" : "B"}`, pitchClass, name: `${NOTE_NAMES[pitchClass]} ${SCALES[scale].label}` };
 }
 
 /** MIDI note of scale degree `degree` (may exceed the scale length) above `rootMidi`. */

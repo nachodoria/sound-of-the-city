@@ -25,7 +25,7 @@ export const SAMPLES: Record<Instrument, { folder: string; notes: string[]; labe
 /** File name: F#3 is stored as Fs3.m4a. */
 export const sampleFile = (note: string) => `${note.replace("#", "s")}.m4a`;
 
-export type GenreId = "jazzBallad" | "bossa" | "rock" | "lofi" | "folk" | "chamber" | "pop" | "nuJazz";
+export type GenreId = "jazzBallad" | "bossa" | "rock" | "lofi" | "folk" | "chamber" | "pop" | "nuJazz" | "cityPop" | "palmwine";
 
 /** A hit on the 16-step grid of one bar; dur in 16th notes. */
 export type Hit = { at: number; dur: number; vel?: number };
@@ -171,6 +171,34 @@ export const GENRES: Record<GenreId, Genre> = {
     modes: { minor: "dorian", major: "major" },
     progressions: { minor: [[0, 3, 6, 2], [0, 3, 0, 4]], major: [[3, 2, 5, 1], [0, 5, 1, 4]] },
     sevenths: true,
+  },
+  // City pop: syncopated major-seventh stabs, octave-popping bass, tight 16th hats, a bright lead.
+  cityPop: {
+    label: "city pop",
+    tempo: [96, 124],
+    swing: 0.1,
+    swingUnit: "16n",
+    comp: { kind: "hits", bars: [[h(0, 3), h(6, 2, 0.8), h(10, 4, 0.8)], [h(2, 2, 0.75), h(6, 3, 0.8), h(11, 4, 0.8)]] },
+    bass: { kind: "rhythm", hits: [h(0, 2), h(3, 1, 0.6), h(6, 2, 0.8), h(8, 2), h(11, 1, 0.6), h(14, 2, 0.7)], tones: [0, 7, 0, 0, 7, 4] },
+    drums: { kick: ["X.....x...x.....", "X.....x.x......."], snare: ["....X.......X...", "....X.......X.g."], hat: ["xgxgxgxgxgxgxgxg", "xgxgxgxgxgxgxgxg"] },
+    phrase: [h(0, 2), h(2, 2), h(4, 4), h(10, 2), h(12, 4), h(16, 8), h(28, 2), h(30, 2), h(32, 4), h(38, 2), h(40, 4), h(48, 12)],
+    modes: { minor: "dorian", major: "major" },
+    progressions: { minor: [[0, 3, 6, 2], [0, 5, 3, 4]], major: [[3, 4, 2, 5], [1, 4, 0, 5]] },
+    sevenths: true,
+  },
+  // Palm-wine highlife: two guitars picking interlocking lines, a bouncing bass, bell and shaker on top.
+  palmwine: {
+    label: "palm-wine highlife",
+    tempo: [100, 128],
+    swing: 0.08,
+    swingUnit: "16n",
+    comp: { kind: "arp", order: [0, 2, 1, 3, 2, 1, 3, 2] },
+    bass: { kind: "rhythm", hits: [h(0, 2), h(3, 2, 0.7), h(6, 2, 0.8), h(10, 2), h(12, 2, 0.7)], tones: [0, 4, 2, 0, 4] },
+    drums: { kick: ["x.......x.......", "x.......x...x..."], rim: ["x.x.xx.x.x.x.xx.", "x.x.xx.x.x.x.xx."], shaker: ["gxgxgxgxgxgxgxgx", "gxgxgxgxgxgxgxgx"] },
+    phrase: [h(0, 2), h(2, 2), h(4, 4), h(8, 4), h(16, 6), h(22, 2), h(24, 8), h(32, 2), h(34, 2), h(36, 4), h(40, 4), h(48, 12)],
+    modes: { minor: "dorian", major: "mixolydian" },
+    progressions: { minor: [[0, 3, 0, 4], [0, 6, 3, 0]], major: [[0, 3, 4, 3], [0, 4, 3, 0]] },
+    sevenths: false,
   },
 };
 

@@ -1,12 +1,31 @@
-# Sound design v3 (implemented)
+# Sound design v4 (implemented)
 
-Only live data shapes the music: weather and air quality (Open-Meteo), road traffic (TomTom) and the city's local time.
-The city itself contributes only its musical key and its own melody hook, so it stays recognisable.
-Code: `components/soundscape/` (`moods.ts` → `recipe.ts` → `bands.ts` + `composer.ts` → `engine.ts`).
+Two things make a city's song:
+- **City DNA** (`cityDna.ts`): a musical identity built from the city's data, never written by hand per city. Fixed per city, cached.
+- **The hour** (`song.ts`): every hour a new song is sampled from that DNA (seed = city + hour). Live weather, air quality, traffic and local time reshape the odds and ranges; they never replace the DNA.
 
-## 1. Weather picks a mood, the mood's family picks a band
+Code: `components/soundscape/` (`traditions.ts` + `cityDna.ts` → `moods.ts` + `song.ts` → `recipe.ts` → `bands.ts` + `composer.ts` → `engine.ts`).
+Check distinctness with `node scripts/sound/simulate-cities.mjs [--rain]` (24 h × Busan, Osaka, Tokyo, Lagos, Reykjavík).
 
-35 mood rules in `moods.ts` are checked top to bottom; the first match wins. Each mood belongs to a family, and each family has one band: three recorded instruments plus drums, playing one genre.
+## 0. City DNA: how any city gets its sound
+
+| Input | Shapes |
+|-------|--------|
+| music region (from country, else from lat/lon) — `traditions.ts`, 18 regions with Cantometrics-style tendencies | weights for genres, feel (straight / lilt / swing / triple), major and minor modes, harmonic habits (functional, modal, plagal, royal road, descending), chord / bass / lead instruments, ornament |
+| country traits (only where a tradition is well documented, e.g. Japan's royal-road progressions, Korea's triple-based jangdan feel) | adds to those weights |
+| density (people/km²) | pace (where in the genre's tempo range) and how many notes are played; busier cities lean to city pop / nu-jazz, quieter to folk / chamber |
+| coast | rolling harp / nylon parts, a sea texture |
+| climate biome, latitude, elevation | room size, brightness, instrument tilt (polar: harp and cello, long echoes; highland: flute) |
+| name syllables + language rhythm (nPVI) | the city's hook rhythm: stress-timed languages get long–short contrast, mora/syllable-timed ones stay even; the letters give the contour and its syncopation |
+| city seed | a stable reshuffle of every weight (×0.55–1.45), then sharpened so the city's favourites recur — two cities in one country diverge |
+
+The DNA also holds the city's home note (tonic), kept every hour so its songs stay related, and ranges for density, swing depth, sea and hum level, space, brightness, stereo width and grit.
+
+## 1. Weather picks a mood; the hour samples a song from the DNA
+
+Live API data comes first. 35 mood rules in `moods.ts` are checked top to bottom; the first match wins. The mood's family decides which genres and instruments are in play (its weights are cubed, the city's flattened), and the city chooses between them: on a rainy day about 85 % of songs in every city are lo-fi, chamber, folk or ballad. Traffic sets 75 % of the tempo position, the city's pace 25 %. Family leanings (rain leans to lo-fi and jazz ballad, storm to rock, sky to pop / city pop / palm-wine…). Darkness (night, rain, fog) leans toward darker modes and descending or modal harmony; night thins the band; busy roads add notes; rain slows tempo a little and widens the room. Progressions come from a Markov walk over the city's harmonic habits. The melody rhythm is the city motif, varied each hour (statement, sequence, inversion, augmentation, displacement); ornaments add grace notes.
+
+The table below is the pre-v4 fixed band per family; each family now only leans toward these genres:
 
 | Family | Moods | Genre | Chords | Bass | Melody |
 |--------|-------|-------|--------|------|--------|
@@ -22,8 +41,7 @@ Code: `components/soundscape/` (`moods.ts` → `recipe.ts` → `bands.ts` + `com
 | Sky | Sunrise Bloom, Golden Hour, Crisp Morning, Blue Sky Drive, Cloud Drift, Soft Overcast | acoustic pop | nylon guitar | electric bass | piano |
 | City | Rush Hour Neon, Grey Commute, Midnight Pulse, Sunday Slowdown | nu-jazz | piano | electric bass | saxophone |
 
-The mood's scale decides minor or major; the genre then plays the mode that suits it (e.g. jazz: dorian or major, rock: aeolian or mixolydian).
-Each city keeps a fixed key from the Camelot wheel.
+The mood's scale decides minor or major; the city's mode pools decide which mode. Two genres were added for the DNA pools: city pop and palm-wine highlife.
 
 ## 2. Genres are written, not random
 
@@ -56,7 +74,8 @@ Form: 2 bars of chords → 2 bars adding bass and light percussion → 8-bar sec
 | cloud cover, sun height, fog | brightness (low-pass filter on chords and melody) |
 | rain mm/h | rain texture (filtered noise) and more echo on the melody |
 | wind | wind texture (filtered noise sweep) |
-| AQI | mild saturation and duller tone (grit) |
+| AQI | mild saturation and duller tone (grit), on top of the city's base grit |
+| local hour | a new song from the DNA every hour (same city, so related: same tonic, motif, palette) |
 
 ## 4. Sound and timing
 
@@ -64,11 +83,13 @@ Form: 2 bars of chords → 2 bars adding bass and light percussion → 8-bar sec
 - Bowed and blown notes swell slowly (cello ~0.3 s, flute ~0.2 s). The engine writes each bar one bar ahead and starts those instruments early by their measured delay, so they land on the beat.
 - Mix: echo only on the melody, bass dry and centred, shared room reverb, compressor and limiter on the master.
 - Drums are synthesized for now (kick, snare, cross-stick, hats, shaker).
-- City changes cut over quickly: the old song fades out in 0.35 s while the new one starts at once on its own first beat, so two songs never overlap for more than a moment.
+- Same city, new hour or new conditions: evolve. The new song starts on the next bar line and fades in over a bar while the old one fades over a bar and a half.
+- Another city: a quick 0.35 s cut, so two cities never overlap.
+- City textures: sea (slow pink-noise swells) on the coast, low city hum scaled by density and traffic; chords panned left and melody right by the DNA's width; reverb decay from the DNA's space.
 
 ## 5. Panel shows
 
 - Mood name, genre, BPM and Camelot key
 - Band badge and live weather
 - Meters: Traffic, Energy, Brightness, Grit, Wetness
-- "Why it sounds like this": one line per data source, and the instruments playing
+- "Why it sounds like this": one line per data source, the instruments playing, the city's DNA traits and this hour's feel / harmony / motif variant

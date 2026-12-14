@@ -6,7 +6,7 @@ import type { SoundRecipe } from "./recipe";
 type Tone = typeof ToneLib;
 type Disposable = { dispose(): unknown };
 
-/** City switches cut over fast with a short fade, so two songs never overlap for more than a moment. */
+/** City switches cut over fast with a short fade, so two cities never overlap for more than a moment. */
 const SWITCH_FADE_SECONDS = 0.35;
 const STOP_FADE_SECONDS = 1.2;
 const SAMPLE_BASE = "/samples/";
@@ -99,6 +99,10 @@ class Scene {
   private drums: Record<DrumVoice, DrumPlayer>;
   private tone: ToneLib.Filter;
 
+  get cityId() {
+    return this.r.cityId;
+  }
+
   constructor(private readonly T: Tone, private readonly r: SoundRecipe, samples: Map<Instrument, Record<string, ToneLib.ToneAudioBuffer>>, destination: ToneLib.InputNode) {
     const n = <N extends Disposable>(node: N): N => {
       this.nodes.push(node);
@@ -108,10 +112,13 @@ class Scene {
     this.composer = new Composer(r);
     this.output = n(new T.Gain(0)).connect(destination);
 
-    // Shared room. Chords and melody get some of it, bass and drums only a touch.
-    const roomy = r.band.genre === "chamber" || r.band.genre === "folk" || r.band.genre === "jazzBallad";
-    const reverb = n(new T.Reverb({ decay: roomy ? 3.2 : 2, preDelay: 0.02, wet: 1 })).connect(this.output);
-    const send = (amount: number) => n(new T.Gain(amount)).connect(reverb);
+    // Shared room, sized by the city's DNA and the weather (r.space). Chords and melody get some, bass and drums a touch.
+    const roomy = r.space > 0.55;
+    const reverb = n(new T.Reverb({ decay: 1.4 + r.space * 3.6, preDelay: 0.02, wet: 1 })).connect(this.output);
+    const send = (amount: number) => n(new T.Gain(amount * (0.6 + r.space * 0.8))).connect(reverb);
+    // Stereo width from the DNA: chords lean left, melody right, bass and drums stay in the middle
+    const left = n(new T.Panner(-0.5 * r.width));
+    const right = n(new T.Panner(0.45 * r.width));
 
     // Chords and melody: tone filter (brightness from sun and sky), air-quality saturation.
     this.tone = n(new T.Filter(2500 + r.brightness * 9000 - r.grit * 2000, "lowpass", -12));
@@ -129,12 +136,12 @@ class Scene {
     };
 
     const chords = sampler(band.chords);
-    if (band.drive) chords.chain(n(new T.Distortion({ distortion: 0.6, wet: 0.8 })), n(new T.Filter(3500, "lowpass")), music);
-    else chords.connect(music);
+    if (band.drive) chords.chain(n(new T.Distortion({ distortion: 0.6, wet: 0.8 })), n(new T.Filter(3500, "lowpass")), left, music);
+    else chords.chain(left, music);
 
     // Melody: a little echo on top, timed to the beat (dotted 8th).
     const lead = sampler(band.lead);
-    lead.connect(music);
+    lead.chain(right, music);
     const echo = n(new T.FeedbackDelay({ delayTime: (60 / r.tempo) * 0.75, feedback: 0.22, wet: 1 }));
     lead.chain(n(new T.Gain(0.12 + r.wetness * 0.08)), echo, this.tone);
 
@@ -157,6 +164,15 @@ class Scene {
       const wind = n(new T.Noise("brown").start());
       wind.chain(n(new T.AutoFilter({ frequency: 0.05 + r.wind * 0.15, baseFrequency: 200, octaves: 3, depth: 0.8 }).start()), n(new T.Gain(r.wind * 0.06)), this.output);
     }
+    // City textures from the DNA: the sea on the coast (slow swells), the hum of a dense city (low and steady)
+    if (r.textures.sea > 0.05) {
+      const sea = n(new T.Noise("pink").start());
+      sea.chain(n(new T.AutoFilter({ frequency: 0.07, baseFrequency: 250, octaves: 2.5, depth: 0.9 }).start()), n(new T.Filter(2200, "lowpass")), n(new T.Gain(r.textures.sea * 0.035)), this.output);
+    }
+    if (r.textures.hum > 0.05) {
+      const hum = n(new T.Noise("brown").start());
+      hum.chain(n(new T.Filter(160, "lowpass")), n(new T.Gain(r.textures.hum * 0.05)), this.output);
+    }
 
     // Write and schedule one bar ahead, so slow-speaking instruments can start early and still land on the beat.
     this.loop = n(new T.Loop((time) => this.onBar(time), "1m"));
@@ -172,7 +188,7 @@ class Scene {
     this.stopped = true;
   }
 
-  /** Leave quickly: stop writing and looping, fade to silence and release every note still ringing at the end. */
+  /** Leave: stop writing and looping, fade to silence and release every note still ringing at the end. */
   cut(seconds: number) {
     if (this.disposed) return;
     this.stopped = true;
@@ -253,7 +269,7 @@ const LEVELS: Record<Level, { gain: number; cutoff: number; ramp: number }> = {
 
 /** Changes that are worth switching songs for; anything else keeps the current scene. */
 export function recipeSignature(r: SoundRecipe): string {
-  return `${r.cityId}|${r.mood.id}|${r.tempo}|${r.grit.toFixed(1)}|${r.wetness.toFixed(1)}|${r.progression.join("")}|${r.traffic?.stopGo.toFixed(1) ?? "-"}`;
+  return `${r.cityId}|${r.songSeed}|${r.mood.id}|${r.genre}|${r.tempo}|${r.grit.toFixed(1)}|${r.wetness.toFixed(1)}|${r.progression.join("")}|${r.traffic?.stopGo.toFixed(1) ?? "-"}`;
 }
 
 /** The app's one sound engine. Tone.js loads on the first user gesture; city changes cut over with a short fade. */
@@ -375,12 +391,27 @@ class SoundEngine {
       const previous = this.scene;
       this.scene = scene;
       this.sceneSignature = signature;
-      if (previous && wasSounding) {
-        // Switch songs on the spot: the old one fades out in a fraction of a second while the new one starts on
-        // its own first beat. (Letting the old song play out its bar overlapped two keys and tempos for seconds.)
-        // Anything still fading from an earlier switch goes now, so at most two songs ever sound at once.
-        for (const old of this.fadingOut) old.dispose();
-        this.fadingOut.clear();
+      // Anything still fading from an earlier change goes now, so at most two songs ever sound at once
+      for (const old of this.fadingOut) old.dispose();
+      this.fadingOut.clear();
+      const sameCity = previous !== null && previous.cityId === recipe.cityId;
+      if (previous && wasSounding && sameCity) {
+        // Same city, new hour or new conditions: evolve. The new song comes in on the next bar line while the old
+        // one plays out the bar it has written; both share the city's home note, so the blend stays related.
+        previous.stopWriting();
+        transport.bpm.value = recipe.tempo;
+        const barTicks = transport.PPQ * 4;
+        scene.start(`${Math.ceil((transport.ticks + 1) / barTicks) * barTicks}i`, true);
+        const bar = (60 / recipe.tempo) * 4;
+        scene.fade(1, bar);
+        previous.fade(0, bar * 1.5);
+        this.fadingOut.add(previous);
+        window.setTimeout(() => {
+          previous.dispose();
+          this.fadingOut.delete(previous);
+        }, (bar * 1.5 + 0.3) * 1000);
+      } else if (previous && wasSounding) {
+        // Another city: switch on the spot with a short fade, so two cities never play over each other
         previous.cut(SWITCH_FADE_SECONDS);
         this.fadingOut.add(previous);
         window.setTimeout(() => {

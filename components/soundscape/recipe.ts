@@ -1,11 +1,15 @@
 import type { City } from "@/components/planet/types";
-import { bandFor, GENRES, SAMPLES, type Band } from "./bands";
+import { GENRES, SAMPLES, type Band, type GenreId, type Hit } from "./bands";
+import { cityDna } from "./cityDna";
 import { localClock } from "./localClock";
 import { MOOD_BY_ID, pickMood, type Conditions } from "./moods";
-import { cityKey, SCALES, type MusicalKey, type Scale } from "./theory";
+import { sampleSong } from "./song";
+import { keyFor, SCALES, type MusicalKey, type Scale } from "./theory";
+import type { Feel, HarmonyStyle } from "./traditions";
 
-// Only live data shapes the music: weather and air quality (Open-Meteo), road traffic (TomTom) and the
-// city's local time. The city itself only gives its musical key and its melody hook, so it stays recognisable.
+// Two things make a city's song. Its DNA (cityDna.ts): a musical identity built from the city's data (music
+// region, country, density, coast, climate, name), fixed per city. And the hour: a new song is sampled from that
+// DNA every hour (song.ts), with live weather, air quality, traffic and local time reshaping the odds.
 
 export type WeatherInput = {
   condition: string;
@@ -60,6 +64,23 @@ export type SoundRecipe = {
   /** "Why it sounds like this", one line per data source */
   reasons: string[];
   layers: string[];
+  /** This hour's draw from the city's DNA */
+  genre: GenreId;
+  feel: Feel;
+  swing: number;
+  swingUnit: "8n" | "16n";
+  harmony: HarmonyStyle;
+  /** 4-bar melody rhythm from the city motif, and the preferred scale-step move into each note */
+  phrase: Hit[];
+  contour: number[];
+  ornament: number;
+  /** 0.35 sparse … 1.35 busy */
+  density: number;
+  textures: { sea: number; hum: number };
+  space: number;
+  width: number;
+  /** Seed of this hour's song (city + hour) */
+  songSeed: number;
 };
 
 export type RecipeOverrides = { moodId?: string };
@@ -86,6 +107,14 @@ function timeOfDayEnergy(hour: number, weekday: number): number {
   if (hour < 20) return 0.85;
   return 0.55;
 }
+
+const HARMONY_LABEL: Record<HarmonyStyle, string> = {
+  functional: "chords falling by fifths",
+  modal: "a modal vamp",
+  plagal: "rocking I–IV chords",
+  royalRoad: "the climbing IV–V–iii–vi",
+  descending: "a descending bass line",
+};
 
 function gritLabel(aqi: number): string {
   if (aqi <= 50) return "clean sound";
@@ -123,10 +152,6 @@ export function createSoundRecipe(
   };
 
   const mood = (overrides.moodId && MOOD_BY_ID.get(overrides.moodId)) || pickMood(conditions);
-  const band = bandFor(mood.family);
-  const genre = GENRES[band.genre];
-  // The weather's mood decides minor or major; the genre decides which mode of it sounds right
-  const scale: Scale = SCALES[mood.scale].minor ? genre.modes.minor : genre.modes.major;
 
   const traffic: TrafficSound | null =
     trafficInput && Number.isFinite(trafficInput.congestion) && Number.isFinite(trafficInput.speedRatio)
@@ -150,21 +175,41 @@ export function createSoundRecipe(
   // gridlock (about 60% congested) at the top. Without traffic data the local time of day stands in.
   const busy = traffic ? clamp(traffic.congestion / 0.6) : timeOfDayEnergy(clock.hour, clock.weekday);
   const energy = clamp(busy * 0.6 + intensity * 0.4);
-  const [slow, fast] = genre.tempo;
-  const tempo = Math.round(slow + (fast - slow) * busy ** 0.8);
 
   const daylight = clamp((clock.sunElevation + 6) / 30);
-  const brightness = clamp(0.15 + clearSky * 0.4 + daylight * 0.35 + (fog ? -0.2 : 0) + cold * 0.1, 0.1, 0.95);
-  const grit = usAqi === null ? 0 : clamp((usAqi - 50) / 200);
   const wetness = clamp(Math.max(rain, snow * 0.6, fog ? 0.5 : 0, conditions.humidity > 85 ? 0.25 : 0));
+  const night = !conditions.isDay || clock.sunElevation < -4;
 
-  const key = cityKey(seed, scale);
+  // This hour's song, sampled from the city's DNA; the live conditions only reshape the odds
+  const dna = cityDna(city);
+  const song = sampleSong(dna, {
+    family: mood.family,
+    minor: SCALES[mood.scale].minor,
+    darkness: clamp((1 - daylight) * 0.6 + wetness * 0.4 + (fog ? 0.2 : 0)),
+    busy,
+    night,
+    wetness,
+    windy: wind > 0.35,
+    storm,
+    now,
+  });
+  const band: Band = song.band;
+  const genre = GENRES[song.genre];
+  const scale: Scale = song.scale;
+  const tempo = song.tempo;
+  const [slow, fast] = genre.tempo;
+
+  const brightness = clamp(0.15 + clearSky * 0.4 + daylight * 0.35 + (fog ? -0.2 : 0) + cold * 0.1 + song.brightness, 0.1, 0.95);
+  const grit = clamp((usAqi === null ? 0 : (usAqi - 50) / 200) + song.grit);
+
+  const key: MusicalKey = keyFor(dna.tonic, scale);
   const localTime = `${String(clock.hour).padStart(2, "0")}:${String(clock.minute).padStart(2, "0")}`;
-  const bank = SCALES[scale].minor ? genre.progressions.minor : genre.progressions.major;
-  const progression = bank[seed % bank.length];
+  const progression = song.progression;
 
   const airNote = usAqi === null ? "" : mood.family === "Air" ? `, ${gritLabel(usAqi)}` : "";
-  const reasons = [`${mood.because(conditions)} → ${mood.name}${airNote} → ${band.label}`];
+  const reasons = [`${mood.because(conditions)} → ${mood.name}${airNote} → ${genre.label} on ${band.label}`];
+  reasons.push(`${city.name}'s sound: ${dna.traits.join("; ")}`);
+  reasons.push(`This hour: ${song.feel === "triple" ? "a lilt in threes" : song.feel === "swing" ? "swung" : song.feel === "lilt" ? "lightly swung" : "straight"} feel, ${HARMONY_LABEL[song.harmony]}, the hook as a ${song.motifVariant}`);
   reasons.push(
     traffic
       ? `Traffic ${Math.round(traffic.congestion * 100)}% congested, cars at ${Math.round(traffic.speedRatio * 100)}% of normal speed → ${tempo} BPM (${genre.label} runs ${slow}–${fast})`
@@ -180,6 +225,7 @@ export function createSoundRecipe(
   if (genre.drums) layers.push("drums");
   if (rain > 0 || conditions.precipitationMm > 0.2) layers.push("rain");
   if (wind > 0.3) layers.push("wind");
+  if (song.textures.sea > 0.05) layers.push("sea");
 
   return {
     cityId: city.id,
@@ -204,5 +250,18 @@ export function createSoundRecipe(
     localTime,
     reasons,
     layers: [...new Set(layers)],
+    genre: song.genre,
+    feel: song.feel,
+    swing: song.swing,
+    swingUnit: song.swingUnit,
+    harmony: song.harmony,
+    phrase: song.phrase,
+    contour: song.contour,
+    ornament: song.ornament,
+    density: song.density,
+    textures: song.textures,
+    space: song.space,
+    width: song.width,
+    songSeed: song.seed,
   };
 }
