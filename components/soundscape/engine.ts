@@ -369,8 +369,11 @@ class SoundEngine {
         // The old song finishes the bar it has written while it fades; the new one starts on the next bar line
         previous.stopWriting();
         transport.bpm.value = recipe.tempo;
-        scene.start("@1m", skipIntro);
-        scene.fade(1, fade);
+        // Start on the next bar line of the running transport. ("@1m" would be read as audio-context seconds and
+        // land seconds late, leaving a gap of silence.) Music is already playing, so come in with the full band.
+        const barTicks = transport.PPQ * 4;
+        scene.start(`${Math.ceil((transport.ticks + 1) / barTicks) * barTicks}i`, true);
+        scene.fade(1, Math.min(fade, 1.5)); // fade in fast: the old song only has a bar or two left to play
         previous.fade(0, fade);
         this.fadingOut.add(previous);
         window.setTimeout(() => {
