@@ -14,6 +14,9 @@ import type { Construct } from "constructs";
 const WORLD_KEY = "world.json";
 /** SecureString with the TomTom API key. Created by hand (see infra/README.md), so the key never touches code. */
 const TOMTOM_KEY_PARAM = "/sound-of-the-city/tomtom-api-key";
+const TONE_KEY = "tone.json";
+/** Amazon Nova 2 Lite through the US cross-region inference profile */
+const TONE_MODEL = "amazon.nova-2-lite-v1:0";
 
 /**
  * The world data job: every hour a Lambda fetches the conditions of every place on the planet and writes
@@ -81,9 +84,47 @@ export class WorldDataStack extends Stack {
       description: "Refresh world.json every hour",
     });
 
+    // Today's Tone: once a day, Bedrock writes a direction for the two cities whose weather changed the most.
+    // Scheduled only (no URL, so nobody else can trigger it) and never retried, so it is at most two Bedrock
+    // requests a day (the answer, plus one retry inside the run if an answer fails validation).
+    const toneFn = new NodejsFunction(this, "DailyTone", {
+      entry: path.join(__dirname, "..", "lambda", "daily-tone", "handler.ts"),
+      handler: "handler",
+      runtime: lambda.Runtime.NODEJS_24_X,
+      architecture: lambda.Architecture.ARM_64,
+      memorySize: 256,
+      timeout: Duration.minutes(1),
+      environment: { BUCKET_NAME: bucket.bucketName, WORLD_KEY, TONE_KEY, TONE_MODEL_ID: `us.${TONE_MODEL}`, NODE_OPTIONS: "--enable-source-maps" },
+      logGroup: new logs.LogGroup(this, "DailyToneLogs", {
+        retention: logs.RetentionDays.TWO_WEEKS,
+        removalPolicy: RemovalPolicy.DESTROY,
+      }),
+      bundling: { minify: true, sourceMap: true, target: "node22", format: OutputFormat.CJS },
+      description: "Once a day: picks the two cities whose weather changed most and has Bedrock set their Tone",
+    });
+    bucket.grantRead(toneFn, WORLD_KEY);
+    bucket.grantRead(toneFn, TONE_KEY);
+    bucket.grantPut(toneFn, TONE_KEY);
+    toneFn.addToRolePolicy(new iam.PolicyStatement({
+      actions: ["bedrock:InvokeModel"],
+      resources: [
+        this.formatArn({ service: "bedrock", resource: "inference-profile", resourceName: `us.${TONE_MODEL}` }),
+        // The US profile routes each request to one of its regions' copies of the model
+        `arn:aws:bedrock:*::foundation-model/${TONE_MODEL}`,
+      ],
+    }));
+    // 12:10 UTC, after the hourly run at :05: morning in the Americas, evening in Asia
+    new Schedule(this, "Daily", {
+      schedule: ScheduleExpression.cron({ minute: "10", hour: "12" }),
+      target: new LambdaInvoke(toneFn, { retryAttempts: 0, maxEventAge: Duration.hours(1) }),
+      description: "Set today's Tone once a day",
+    });
+
     new CfnOutput(this, "BucketName", { value: bucket.bucketName });
     new CfnOutput(this, "FunctionName", { value: fn.functionName });
     new CfnOutput(this, "WorldObject", { value: `s3://${bucket.bucketName}/${WORLD_KEY}` });
     new CfnOutput(this, "WorldDataUrl", { value: `https://${distribution.distributionDomainName}/${WORLD_KEY}` });
+    new CfnOutput(this, "ToneFunctionName", { value: toneFn.functionName });
+    new CfnOutput(this, "ToneUrl", { value: `https://${distribution.distributionDomainName}/${TONE_KEY}` });
   }
 }

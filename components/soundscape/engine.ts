@@ -269,7 +269,7 @@ const LEVELS: Record<Level, { gain: number; cutoff: number; ramp: number }> = {
 
 /** Changes that are worth switching songs for; anything else keeps the current scene. */
 export function recipeSignature(r: SoundRecipe): string {
-  return `${r.cityId}|${r.songSeed}|${r.mood.id}|${r.genre}|${r.tempo}|${r.grit.toFixed(1)}|${r.wetness.toFixed(1)}|${r.progression.join("")}|${r.traffic?.stopGo.toFixed(1) ?? "-"}`;
+  return `${r.cityId}|${r.songSeed}|${r.mood.id}|${r.genre}|${r.tempo}|${r.grit.toFixed(1)}|${r.wetness.toFixed(1)}|${r.progression.join("")}|${r.traffic?.stopGo.toFixed(1) ?? "-"}|${r.tone?.title ?? ""}`;
 }
 
 /** The app's one sound engine. Tone.js loads on the first user gesture; city changes cut over with a short fade. */

@@ -6,6 +6,7 @@ import { CitySearch } from "@/components/CitySearch";
 import { SoundscapePanel } from "@/components/SoundscapePanel";
 import { getSoundEngine } from "@/components/soundscape/engine";
 import { createSoundRecipe, type TrafficInput } from "@/components/soundscape/recipe";
+import { parseTone, type Tone } from "@/components/soundscape/tone";
 import citiesData from "@/public/planet/data/cities.json";
 
 const cities = citiesData as City[];
@@ -17,6 +18,8 @@ const HOVER_LEAVE_MS = 600;
 // world.json is public data served by CloudFront (infra/, output WorldDataUrl), so its URL can live in code.
 // Set NEXT_PUBLIC_WORLD_DATA_URL to point a build at another copy, like a local file in public/.
 const worldDataUrl = process.env.NEXT_PUBLIC_WORLD_DATA_URL || "https://dpx5vtpk0k5pa.cloudfront.net/world.json";
+// Today's Tone sits next to world.json (infra/, output ToneUrl), written once a day by the Bedrock job.
+const toneUrl = process.env.NEXT_PUBLIC_TONE_URL || "https://dpx5vtpk0k5pa.cloudfront.net/tone.json";
 
 type Weather = {
   time: string;
@@ -69,6 +72,18 @@ export default function Home() {
     return () => controller.abort();
   }, []);
 
+  // Today's Tone is extra: if it is missing, old or broken, the app just doesn't show it
+  const [tone, setTone] = useState<Tone | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(toneUrl, { signal: controller.signal, cache: "no-store" })
+      .then((response) => (response.ok ? (response.json() as Promise<unknown>) : null))
+      .then((data) => setTone(parseTone(data, (id) => cityById.has(id))))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, []);
+  const toneFor = (cityId: string | null) => tone?.cities.find((c) => c.cityId === cityId) ?? null;
+
   const selectedCity = useMemo(
     () => cities.find((city) => city.id === selectedCityId) ?? null,
     [selectedCityId],
@@ -102,9 +117,11 @@ export default function Home() {
   // Hovering a city on the globe plays a quiet preview; clicking it turns it up (see SoundscapePanel).
   const [hoveredCityId, setHoveredCityId] = useState<string | null>(null);
   const worldRef = useRef(world);
+  const toneRef = useRef(tone);
   useEffect(() => {
     worldRef.current = world;
-  }, [world]);
+    toneRef.current = tone;
+  }, [world, tone]);
   useEffect(() => {
     if (selectedCityId) return;
     const timer = window.setTimeout(
@@ -115,7 +132,8 @@ export default function Home() {
           return;
         }
         const place = worldRef.current?.places[city.id];
-        void engine.preview(createSoundRecipe(city, place?.weather ?? null, place?.air ?? null, place?.traffic ?? null)).catch(() => undefined);
+        const direction = toneRef.current?.cities.find((c) => c.cityId === city.id) ?? null;
+        void engine.preview(createSoundRecipe(city, place?.weather ?? null, place?.air ?? null, place?.traffic ?? null, undefined, { direction })).catch(() => undefined);
       },
       hoveredCityId ? HOVER_DWELL_MS : HOVER_LEAVE_MS,
     );
@@ -146,6 +164,26 @@ export default function Home() {
         <div className={`max-w-[22rem] ${selectedCity ? "hidden lg:block" : ""}`}>
           <p className="font-pixel text-lead text-text lg:text-title">Sound of the City</p>
           <p className="mt-1 text-small text-balance text-muted">Every city plays live music made from its weather, air and traffic.</p>
+          {tone && (
+            <section aria-labelledby="todays-tone" className="pointer-events-auto mt-4">
+              <h2 id="todays-tone" className="text-small text-muted">Today&apos;s Tone: the two cities that changed most</h2>
+              <ul className="mt-2 flex flex-wrap gap-2">
+                {tone.cities.map((c) => (
+                  <li key={c.cityId}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCityId(c.cityId)}
+                      aria-pressed={selectedCityId === c.cityId}
+                      className="focus-ring flex min-h-11 flex-col items-start rounded-control border border-line bg-surface/90 px-3 py-1.5 text-left transition-colors duration-(--duration-fast) hover:bg-raised aria-pressed:border-accent"
+                    >
+                      <span className="text-small font-semibold text-text">{cityById.get(c.cityId)?.name}</span>
+                      {c.why && <span className="text-small text-muted">{c.why}</span>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
         <CitySearch
           className="pointer-events-auto lg:w-[22rem]"
@@ -163,6 +201,7 @@ export default function Home() {
             traffic={selectedTraffic}
             generatedAt={world?.generatedAt}
             dataMessage={dataMessage}
+            tone={toneFor(selectedCityId)}
           />
         </div>
       ) : (

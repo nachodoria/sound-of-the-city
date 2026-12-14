@@ -5,6 +5,7 @@ import type { City } from "@/components/planet/types";
 import { getSoundEngine, recipeSignature } from "@/components/soundscape/engine";
 import { GENRES, SAMPLES, type Instrument } from "@/components/soundscape/bands";
 import { createSoundRecipe, type AirInput, type TrafficInput, type WeatherInput } from "@/components/soundscape/recipe";
+import type { ToneCity } from "@/components/soundscape/tone";
 
 type Weather = WeatherInput & { time: string };
 
@@ -15,6 +16,8 @@ type Props = {
   traffic: TrafficInput | null;
   generatedAt?: string;
   dataMessage?: string;
+  /** Today's Tone for this city, when it is one of the day's two */
+  tone?: ToneCity | null;
 };
 
 type MeterProps = { label: string; value: number };
@@ -85,6 +88,24 @@ function Reading({ label, value, detail }: { label: string; value: string | null
   );
 }
 
+/** Today's Tone: what the daily Bedrock agent wrote for this city. Only the day's two cities have one. */
+function ToneNote({ tone }: { tone: ToneCity }) {
+  return (
+    <section aria-labelledby="tone-title" className="mt-5 border-t border-line pt-4">
+      <h2 id="tone-title" className="text-small text-muted">Today&apos;s Tone</h2>
+      <p className="mt-1 font-pixel text-lead text-balance text-text">{tone.title}</p>
+      <p className="mt-1 max-w-[60ch] text-small text-text">{tone.note}</p>
+      {tone.evidence.length > 0 && (
+        <ul className="mt-2 space-y-1 text-small text-muted" aria-label="What today's Tone is based on">
+          {tone.evidence.map((fact) => (
+            <li key={fact} className="flex gap-2"><span aria-hidden="true" className="mt-2 h-1 w-1 shrink-0 bg-muted" />{fact}</li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function PlayIcon({ playing }: { playing: boolean }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4" fill="currentColor" shapeRendering="crispEdges">
@@ -93,7 +114,7 @@ function PlayIcon({ playing }: { playing: boolean }) {
   );
 }
 
-export function SoundscapePanel({ city, weather, air, traffic, generatedAt, dataMessage }: Props) {
+export function SoundscapePanel({ city, weather, air, traffic, generatedAt, dataMessage, tone }: Props) {
   const engine = getSoundEngine();
   const playing = useSyncExternalStore(engine.subscribe, engine.isPlaying, () => false);
   const now = useMinuteClock();
@@ -103,7 +124,12 @@ export function SoundscapePanel({ city, weather, air, traffic, generatedAt, data
   // Phones show a short sheet (city, mood, play); the rest opens on request. Desktop always shows everything.
   const [expanded, setExpanded] = useState(false);
 
-  const recipe = useMemo(() => createSoundRecipe(city, weather, air, traffic, now), [city, weather, air, traffic, now]);
+  // Today's Tone comes from tone.json (written once a day); other cities play their own song
+  const direction = tone?.cityId === city.id ? tone : null;
+  const recipe = useMemo(
+    () => createSoundRecipe(city, weather, air, traffic, now, { direction }),
+    [city, weather, air, traffic, now, direction],
+  );
 
   // Selecting a city starts its mix; while it is playing, live changes switch to the new recipe.
   const signature = recipeSignature(recipe);
@@ -236,6 +262,8 @@ export function SoundscapePanel({ city, weather, air, traffic, generatedAt, data
             <span className={audioError ? "text-error" : undefined}>{status}</span>
           </p>
         </div>
+
+        {direction && <ToneNote tone={direction} />}
 
         <button
           type="button"
