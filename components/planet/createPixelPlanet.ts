@@ -13,8 +13,10 @@ export type { City, Country, PlanetPoint, PixelPlanet, PixelPlanetOptions } from
 const DEG = Math.PI / 180;
 
 
-/** Auto-spin speed while a city is hovered, relative to normal. */
-const HOVER_SPIN_SCALE = 0.5;
+/** Auto-spin speed while a city is hovered, relative to normal: the globe eases to a stop under the cursor. */
+const HOVER_SPIN_SCALE = 0;
+/** How fast the spin eases out when a city is hovered, and back in when it is left (per second). */
+const SPIN_EASE_STOP = 4, SPIN_EASE_RESUME = 1.5;
 /**
  * A pixel-art Earth whose day and night follow the real sun. Drag to spin it; pick a city to zoom down to its
  * horizon. This wires the pieces together: assets, layers, camera moves, picking, the name tag and the render loop.
@@ -114,7 +116,7 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
     const d = now(), alt = sunAltitude(d, lat, lon);
     return { lat, lon, city, country: assets ? countryAt(assets, lat, lon) : null, isDay: alt > 0, solarTime: solarTime(d, lon), sunAltitude: alt };
   }
-  function pick(e: PointerEvent): PlanetPoint | null {
+  function pick(e: { clientX: number; clientY: number }): PlanetPoint | null {
     if (!assets) return null;
     const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
     const reach = Math.max(16, 9 * size.pxSize); // CSS px
@@ -155,6 +157,8 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
 
   // ---- input: drag to spin with inertia, click/tap to tune in, hover to preview
   let drag: { x: number; y: number; moved: number } | null = null;
+  // Last mouse position over the canvas, so a city spinning under a still cursor still gets hovered
+  let mouse: { clientX: number; clientY: number } | null = null, lastRepick = 0;
   const onDown = (e: PointerEvent) => {
     drag = { x: e.clientX, y: e.clientY, moved: 0 };
     try { canvas.setPointerCapture(e.pointerId); } catch { /* synthetic events have no capture target */ }
@@ -173,6 +177,7 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
       }
       lastInteract = performance.now();
     }
+    if (e.pointerType === "mouse") mouse = { clientX: e.clientX, clientY: e.clientY };
     if (e.pointerType === "mouse" || drag) emitHover(pick(e));
   };
   const onUp = (e: PointerEvent) => {
@@ -188,7 +193,7 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
       deselect(); // a click away from the cities goes back to the globe
     }
   };
-  const onLeave = () => emitHover(null);
+  const onLeave = () => { mouse = null; emitHover(null); };
   const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") deselect(); };
   function emitHover(p: PlanetPoint | null) {
     const ci = p?.city ? cities.indexOf(p.city) : -1;
@@ -218,8 +223,12 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
       vYaw *= 0.93; vPitch *= 0.93;
       // Spin slowly on the globe view only: while a city is selected or zoomed in, the planet holds still
       const idle = selCity < 0 && cam.zoom === 0 && !flights.active;
-      // Hovering a city (its sound previewing) eases the spin to half speed so the city stays under the cursor
-      spinScale += ((hoverCity >= 0 ? HOVER_SPIN_SCALE : 1) - spinScale) * Math.min(1, dt * 4);
+      // The globe moves under a still mouse, so check what is under the cursor a few times a second
+      if (mouse && t - lastRepick > 80) { lastRepick = t; emitHover(pick(mouse)); }
+      // Hovering a city (its sound previewing) eases the spin to a stop so the city stays under the cursor;
+      // leaving it eases the spin back in
+      const hovering = hoverCity >= 0;
+      spinScale += ((hovering ? HOVER_SPIN_SCALE : 1) - spinScale) * Math.min(1, dt * (hovering ? SPIN_EASE_STOP : SPIN_EASE_RESUME));
       if ((opts.autoSpin ?? true) && !reduceMotion && idle && t - lastInteract > 2500) cam.yaw -= dt * 0.08 * spinScale;
     }
     u.uTime.value = reduceMotion ? 0 : (t - t0) / 1000;
