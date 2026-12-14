@@ -1,160 +1,74 @@
-# Sound design v2 (proposal, waiting for Nacho's review)
+# Sound design v3 (implemented)
 
-Every city gets: Mood (from conditions and local time) × Biome (from where it is) × Density (how crowded it is) × Energy (fine-tunes inside the mood).
-35 moods × 10 biomes × 5 density tiers, plus a coastal modifier, gives more than 1,700 distinct soundscapes. Built on Tone.js.
+Only live data shapes the music: weather and air quality (Open-Meteo), road traffic (TomTom) and the city's local time.
+The city itself contributes only its musical key and its own melody hook, so it stays recognisable.
+Code: `components/soundscape/` (`moods.ts` → `recipe.ts` → `bands.ts` + `composer.ts` → `engine.ts`).
 
-## 1. Moods (35)
+## 1. Weather picks a mood, the mood's family picks a band
 
-The first mood whose rule matches wins, so read from the top. Moods 34 and 35 are the exception: each says where it slots in.
+35 mood rules in `moods.ts` are checked top to bottom; the first match wins. Each mood belongs to a family, and each family has one band: three recorded instruments plus drums, playing one genre.
 
-| # | Mood | When | BPM | Style | Scale |
-|---|------|------|-----|-------|-------|
-| 1 | Supercell | thunderstorm with hail, or gusts ≥ 80 km/h | 174 | neurofunk drum & bass | phrygian dominant |
-| 2 | Thunderhead | thunderstorm | 140 | half-time dubstep | phrygian |
-| 3 | Smog Choke | AQI ≥ 150 | 94 | dark dub, bitcrushed | phrygian |
-| 4 | Blizzard | heavy snow + wind ≥ 30 | 132 | industrial techno | aeolian |
-| 5 | Snow Globe | snow at night | 68 | lullaby ambient | lydian |
-| 6 | First Snow | snow | 76 | music-box ambient | major pentatonic |
-| 7 | Freezing Rain | freezing drizzle or freezing rain | 96 | glitch | phrygian |
-| 8 | Monsoon | heavy rain in a tropical biome | 110 | tribal percussion | minor pentatonic |
-| 9 | Downpour | heavy rain (≥ 4 mm/h) | 140 | half-time bass | phrygian |
-| 10 | Neon Rain | rain at night | 124 | UK garage, 2-step | aeolian |
-| 11 | Rainy Café | rain during the day | 90 | jazzy lo-fi | dorian |
-| 12 | Window Drizzle | drizzle | 85 | lo-fi hip hop | dorian |
-| 13 | Ghost Harbor | fog, coastal or at night | 66 | dark ambient | phrygian |
-| 14 | Fogbound | fog | 72 | ambient dub | dorian |
-| 15 | Hazy Daze | AQI 100–149 | 98 | lo-fi, tape wobble | aeolian |
-| 16 | Gale Force | wind ≥ 50 km/h | 128 | breakbeat | dorian |
-| 17 | Polar Night | dark and ≤ −15 °C | 60 | drone | aeolian |
-| 18 | Heatwave Haze | ≥ 35 °C, day | 96 | slow afro house, shimmer | phrygian dominant |
-| 19 | Muggy Afternoon | ≥ 28 °C and humidity ≥ 80 %, day | 100 | amapiano log drums | dorian |
-| 20 | Tropical Night | ≥ 25 °C, night | 108 | dancehall, dembow | mixolydian |
-| 21 | Frostbite Sparkle | clear and ≤ −10 °C | 110 | glitchy IDM bells | major pentatonic |
-| 22 | Rush Hour Neon | dry, weekday 7–9 or 17–19 local | 126 | tech house | dorian |
-| 23 | Grey Commute | overcast during rush hour | 122 | minimal techno | aeolian |
-| 24 | Sunrise Bloom | dawn (first 2 h after sunrise) | 92 | organic house | lydian |
-| 25 | Golden Hour | last hour before sunset | 104 | balearic | mixolydian |
-| 26 | Crisp Morning | clear, 0–10 °C, morning | 116 | melodic house | major |
-| 27 | Breezy Afternoon | wind 25–49 km/h, day | 115 | tropical house | mixolydian |
-| 28 | Blue Sky Drive | clear, day | 118 | nu-disco | major |
-| 29 | Cloud Drift | partly cloudy, day | 112 | deep house | mixolydian |
-| 30 | Soft Overcast | overcast, day | 100 | lo-fi house | dorian |
-| 31 | 3 AM Afterglow | 1–5 a.m. local | 70 | ambient | minor pentatonic |
-| 32 | Starlit | clear night | 84 | downtempo | lydian |
-| 33 | Velvet Night | cloudy night | 88 | trip-hop | aeolian |
-| 34 | Midnight Pulse | dry, Friday or Saturday 22–01 local (checked just before #22) | 128 | peak-time techno | aeolian |
-| 35 | Sunday Slowdown | dry, Sunday 8–12 local (checked just before #22) | 88 | soul, chill | major |
+| Family | Moods | Genre | Chords | Bass | Melody |
+|--------|-------|-------|--------|------|--------|
+| Rain | Freezing Rain, Monsoon, Downpour, Neon Rain, Rainy Café, Window Drizzle | lo-fi hip-hop | piano | electric bass | electric guitar |
+| Air | Smog Choke, Hazy Daze | lo-fi hip-hop | electric guitar | electric bass | piano |
+| Night | 3 AM Afterglow, Starlit, Velvet Night | jazz ballad | piano | electric bass | saxophone |
+| Storm | Supercell, Thunderhead | storm rock | overdriven electric guitar | electric bass | cello |
+| Snow | Blizzard, Snow Globe, First Snow | chamber | harp | cello | piano |
+| Cold | Polar Night, Frostbite Sparkle | chamber | harp | cello | flute |
+| Fog | Ghost Harbor, Fogbound | fingerpicked folk | nylon guitar | cello | flute |
+| Wind | Gale Force, Breezy Afternoon | fingerpicked folk | harp | cello | flute |
+| Heat | Heatwave Haze, Muggy Afternoon, Tropical Night | bossa nova | nylon guitar | electric bass | flute |
+| Sky | Sunrise Bloom, Golden Hour, Crisp Morning, Blue Sky Drive, Cloud Drift, Soft Overcast | acoustic pop | nylon guitar | electric bass | piano |
+| City | Rush Hour Neon, Grey Commute, Midnight Pulse, Sunday Slowdown | nu-jazz | piano | electric bass | saxophone |
 
-Energy (0–1) moves the tempo up to ±4 BPM inside the mood. It also decides which layers play: kick above 0.4, hats above 0.5, lead above 0.6.
-It mixes local time, weather intensity, wind and the weekday.
+The mood's scale decides minor or major; the genre then plays the mode that suits it (e.g. jazz: dorian or major, rock: aeolian or mixolydian).
+Each city keeps a fixed key from the Camelot wheel.
 
-## 2. Biomes (10) + coastal
+## 2. Genres are written, not random
 
-| Biome | Example cities | Texture | Space |
-|-------|----------------|---------|-------|
-| Rainforest | Manaus, Kinshasa, Singapore | insects, birds | humid chorus, medium reverb |
-| Savanna | Nairobi, Lagos, Brasília | dry grass wind | open, short reverb |
-| Desert | Riyadh, Cairo, Phoenix | sand hiss, heat shimmer | huge dry space, long delay |
-| Mediterranean | Rome, Lisbon, Athens | cicadas | warm, short slapback |
-| Temperate forest | Paris, Toronto, Seattle | birds, rustling | natural room |
-| Grassland / steppe | Ulaanbaatar, Almaty, Calgary | wide wind | very wide stereo |
-| Boreal / taiga | Oslo, St Petersburg, Anchorage | creaking ice | cold, long reverb |
-| Tundra / polar | Nuuk, Reykjavík | frozen crackle (light bitcrush) | infinite reverb |
-| Highland (≥ 2,000 m) | La Paz, Cusco, Quito, Bogotá | thin cold air | echoing valleys (ping-pong) |
-| Tropical island | Honolulu, Havana, Kingston | surf | bright, dub delay |
+Every genre in `bands.ts` is written the way the style is played, and all parts read the same 16-step grid and the same swing:
 
-Biomes only shape the space (reverb, delay, width) and the nature texture. They no longer choose instruments: those come from live data (the lead) and culture (the guest, see section 2c).
+| Genre | Tempo range | Feel | Chords | Bass | Drums |
+|-------|-------------|------|--------|------|-------|
+| jazz ballad | 66–118 | swung 8ths | Charleston comping, 7th chords | walking quarters, chromatic approach into the next chord | ride pattern, cross-stick on 2 and 4 |
+| bossa nova | 112–140 | straight | syncopated guitar, 7th chords | root–fifth with the dotted push | kick, cross-stick clave, shaker |
+| storm rock | 112–150 | straight | power chords in 8ths (palm-muted in breakdowns) | 8ths locked to the kick | rock beat, fills |
+| lo-fi hip-hop | 70–92 | swung 16ths | held 7th chords | on the kick | boom-bap, ghost notes |
+| fingerpicked folk | 76–108 | straight | thumb on the root, fingers above | held cello note | soft kick, shaker |
+| chamber | 60–84 | straight | harp arpeggios | held cello note | none |
+| acoustic pop | 92–124 | straight | strummed (down, down-up, up-down-up) | on the kick | pop beat, shaker |
+| nu-jazz | 90–120 | light 16th swing | syncopated piano stabs | syncopated, octave pops | tight 16th hats |
 
-**Coastal modifier** (any biome by the sea): wave swells, dub delay throws and a slightly brighter mix.
+Harmony: chords use smooth voice leading (each chord moves as little as possible from the last).
+The melody is a 4-bar hook written once per city (seeded): chord tones on strong beats, steps and small skips between, one contour (arch, falling or wave). The second time (A′) it ends on the home note.
 
-Classification: a one-time script reads the planet's own albedo map (the palette colour around each city), latitude, elevation and nearby ocean pixels.
-It writes `biome` and `coastal` into cities.json. Odd results get a hand-fixed override table.
+Form: 2 bars of chords → 2 bars adding bass and light percussion → 8-bar sections in a cycle of 4: melody, band alone, breakdown with melody, melody. Each section ends with a drum fill.
 
-## 2b. Population density (people per km²)
-
-Density is how crowded the city sounds. It applies on top of mood and biome.
-
-| Tier | People / km² | Example cities | What changes |
-|------|--------------|----------------|--------------|
-| Open | < 1,500 | Anchorage, Calgary, Brasília | 3–4 voices, 8th-note hats, lots of space and swing, no city hum, −4 BPM |
-| Suburban | 1,500–4,000 | Phoenix, Atlanta, Perth | 5 voices, light traffic hum |
-| Urban | 4,000–8,000 | Paris (metro), Toronto, Madrid | 6 voices, 16th-note hats, steady city hum |
-| Dense | 8,000–15,000 | New York, Seoul, Mexico City | 7 voices, busy percussion, crowd murmur, horn-like stabs, +3 BPM |
-| Hyperdense | 15,000+ | Dhaka, Manila, Mumbai | every layer on, 32nd-note hat rolls, thick crowd + traffic texture, tighter (less swing), +6 BPM |
-
-Density also scales the "grit" from air quality slightly, and the stereo field gets more crowded as density rises.
-
-Source: one value per city, sampled once from the GHSL population grid (EU JRC, CC BY 4.0) at the city's location and averaged over its urban core.
-It is stored in cities.json as `densityPerKm2`. GHSL is used for every city so all 164 values share one definition: "city proper" figures on Wikipedia mix very different boundaries. Credit GHSL in the README.
-
-## 3. Weather → effects (Tone.js)
+## 3. Live data → sound
 
 | Data | Effect |
 |------|--------|
-| cloud cover + daylight | low-pass filter cutoff (brightness) |
-| wind speed | AutoFilter sweep rate and depth |
-| gusts | Tremolo depth |
-| rain mm/h | rain layer (NoiseSynth + filter) + FeedbackDelay |
-| snow cm | bell sparkle, softer attack, longer reverb |
-| humidity | Chorus and Phaser depth |
-| temperature ≥ 30 °C | Vibrato (heat shimmer); ≤ 0 °C: register goes up an octave, sound turns glassy |
-| AQI | BitCrusher bits + Distortion + dulled highs; clean air = crystal clear |
-| clear sky | StereoWidener |
-| energy | sidechain-style pumping on the pad |
-| always | Compressor + Limiter on the master (ear safety) |
+| weather code, temperature, humidity, wind, local time | mood → band and genre (section 1) |
+| traffic congestion (TomTom) | tempo inside the genre's range: empty roads at the bottom, ~60 % congestion at the top; busy roads add extra 16th hi-hats, empty roads drop ghost notes |
+| heavy + jammed road share | stop-and-go: some bars the whole band stops dead on beat 4 |
+| no traffic coverage | local time of day stands in for traffic |
+| cloud cover, sun height, fog | brightness (low-pass filter on chords and melody) |
+| rain mm/h | rain texture (filtered noise) and more echo on the melody |
+| wind | wind texture (filtered noise sweep) |
+| AQI | mild saturation and duller tone (grit) |
 
-## 4. DJ behaviour
+## 4. Sound and timing
 
-- Each city has a fixed key on the Camelot wheel (e.g. 8A = A minor).
-- When you switch cities, it crossfades over 8 bars and the tempo glides to the new BPM.
-- Arrangement in 8-bar phrases: intro → groove → breakdown → drop, every ~32 bars.
+- Instruments are recorded samples in `public/samples/` (credits in `public/samples/CREDITS.md`): piano, electric bass, nylon and electric guitar, cello, harp, flute, saxophone. About one sample every minor third, so no note is pitch-shifted more than a few semitones; each file is trimmed to start on the attack.
+- Bowed and blown notes swell slowly (cello ~0.3 s, flute ~0.2 s). The engine writes each bar one bar ahead and starts those instruments early by their measured delay, so they land on the beat.
+- Mix: echo only on the melody, bass dry and centred, shared room reverb, compressor and limiter on the master.
+- Drums are synthesized for now (kick, snare, cross-stick, hats, shaker).
+- City changes crossfade: the old song finishes the bar it has written while fading, and the new one starts on the next bar line.
 
-## 2c. Culture (14 regions + 18 hometown signatures), capped at 20%
+## 5. Panel shows
 
-Live data is the song: mood, tempo, groove, key, scale, chords, energy, weather effects and the lead instrument all come from weather, air quality and local time.
-The place only colours it. Culture, biome texture, crowd and waves together make about 20% of what you hear (`PLACE_SHARE` in `cultures.ts`).
-
-- **Region** comes from the country (West Africa, Middle East, South Asia, East Asia, Latin America, Caribbean, and so on). Each brings a guest instrument, a percussion accent and the scale degrees its players lean on.
-- **Signature cities** override the region with their own music: Detroit techno, Chicago house, New Orleans brass, Nashville slide guitar, Berlin, London, Kingston dub, Havana son, Rio bossa, Buenos Aires and Montevideo tango, Lagos afrobeat, Johannesburg amapiano, Seville flamenco, Tokyo city pop, Seoul, Mumbai Bollywood and Istanbul.
-- The guest **answers** the melody in one bar of every four, with at most four notes taken from the song's own scale. It never changes the key, the tempo or the groove.
-- The accent plays a light pattern on top of the beat, and rests in breakdowns.
-
-How the 20% holds: place layers run on their own buses with a clean filter and room, so weather distortion can't inflate them. Once a bar the engine compares live and place energy (2048-sample windows, read on a timer that isn't tied to the beat) and trims the place buses toward 80/20.
-
-## 5. Layers (Tone.js instruments)
-
-| Layer | Instrument | Chosen by |
-|-------|------------|-----------|
-| Kick | MembraneSynth | mood groove |
-| Hats | MetalSynth | mood groove, density |
-| Snare / clap | NoiseSynth | mood groove |
-| Bass | MonoSynth | mood |
-| Pad | PolySynth | mood, brightness |
-| Lead / melody | Synth, FMSynth or PluckSynth | mood family (storm saw, rain e-piano, night felt piano…) |
-| Guest | PluckSynth, FMSynth or Synth | culture (kora, oud, sitar, bandoneón, steel pan…) |
-| Culture accent | MembraneSynth / NoiseSynth | culture (talking drum, tabla, palmas, clave…) |
-| Weather texture | Noise + AutoFilter | live weather |
-| Place texture | Noise, chirps | biome, coast, density |
-
-## 6. Panel shows
-
-- Mood name (big)
-- Genre, BPM and Camelot key
-- Culture, biome, density and coastal badges
-- Meters: Energy, Brightness, Grit, Wetness, Crowd
-- "Why it sounds like this", split into "Live conditions · 80%" (e.g. "Air quality index 222 → Smog Choke") and "The place · 20%" (e.g. "Buenos Aires tango → bandoneón")
-
-## 7. Data needed
-
-world.json gains, from the same Open-Meteo calls:
-
-- `sunrise` / `sunset`
-
-Local time comes from each city's `tz`, which cities.json already has.
-
-cities.json gains (one-time):
-
-- `biome`
-- `coastal`
-- `elevation`
-- `densityPerKm2`
+- Mood name, genre, BPM and Camelot key
+- Band badge and live weather
+- Meters: Traffic, Energy, Brightness, Grit, Wetness
+- "Why it sounds like this": one line per data source, and the instruments playing

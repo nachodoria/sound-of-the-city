@@ -1,4 +1,3 @@
-import type { Biome } from "@/components/planet/types";
 import type { GrooveId } from "./grooves";
 import type { LocalClock } from "./localClock";
 import type { Scale } from "./theory";
@@ -16,8 +15,6 @@ export type Conditions = {
   windKmh: number;
   gustKmh: number;
   usAqi: number | null;
-  biome: Biome;
-  coastal: boolean;
   clock: LocalClock;
 };
 
@@ -47,7 +44,8 @@ const isOvercast = (c: Conditions) => c.code === 3;
 const isWeekday = (c: Conditions) => c.clock.weekday >= 1 && c.clock.weekday <= 5;
 const isRushHour = (c: Conditions) => isWeekday(c) && has(c.clock.hour, 7, 8, 17, 18);
 const isNight = (c: Conditions) => !c.isDay || c.clock.sunElevation < -4;
-const isTropical = (c: Conditions) => c.biome === "rainforest" || c.biome === "savanna" || c.biome === "tropical";
+/** Hot and humid, from the live readings (no map data). */
+const isTropical = (c: Conditions) => c.temperatureC >= 24 && c.humidity >= 70;
 const deg = (c: Conditions) => `${Math.round(c.temperatureC)}°C`;
 const time = (c: Conditions) => `${String(c.clock.hour).padStart(2, "0")}:${String(c.clock.minute).padStart(2, "0")} local`;
 
@@ -86,7 +84,7 @@ export const MOODS: Mood[] = [
     when: (c) => isDrizzle(c) || c.precipitationMm > 0.2, because: () => "Drizzle" },
   // Fog and haze
   { id: "ghost-harbor", name: "Ghost Harbor", family: "Fog", style: "dark ambient", bpm: 66, scale: "phrygian", groove: "ambient",
-    when: (c) => isFog(c) && (c.coastal || isNight(c)), because: (c) => (c.coastal ? "Fog rolling in off the water" : "Fog at night") },
+    when: (c) => isFog(c) && (c.humidity >= 97 || isNight(c)), because: (c) => (isNight(c) ? "Fog at night" : "Thick, saturated fog") },
   { id: "fogbound", name: "Fogbound", family: "Fog", style: "ambient dub", bpm: 72, scale: "dorian", groove: "oneDrop",
     when: isFog, because: () => "Fog" },
   { id: "hazy-daze", name: "Hazy Daze", family: "Air", style: "lo-fi, tape wobble", bpm: 98, scale: "aeolian", groove: "boomBap",

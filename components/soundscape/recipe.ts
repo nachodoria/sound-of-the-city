@@ -1,23 +1,11 @@
-import type { Biome, City } from "@/components/planet/types";
-import { BIOMES, densityTier, type BiomeProfile, type DensityTier } from "./biomes";
-import { GROOVES, type Groove, type GrooveId } from "./grooves";
+import type { City } from "@/components/planet/types";
+import { bandFor, GENRES, SAMPLES, type Band } from "./bands";
 import { localClock } from "./localClock";
 import { MOOD_BY_ID, pickMood, type Conditions } from "./moods";
-import { cultureFor, type CultureChoice } from "./cultures";
-import { cityKey, type MusicalKey, type Scale } from "./theory";
+import { cityKey, SCALES, type MusicalKey, type Scale } from "./theory";
 
-/** The melody instrument follows the weather, not the place. */
-export type LeadVoice = "saw" | "mutedPluck" | "glassBell" | "ePiano" | "breathy" | "glacier" | "vibes" | "squarePluck" | "pluck" | "feltPiano";
-
-const MOOD_LEAD: Record<string, LeadVoice> = {
-  Storm: "saw", Air: "mutedPluck", Snow: "glassBell", Rain: "ePiano", Fog: "breathy", Wind: "breathy",
-  Cold: "glacier", Heat: "vibes", City: "squarePluck", Sky: "pluck", Night: "feltPiano",
-};
-
-export const LEAD_LABEL: Record<LeadVoice, string> = {
-  saw: "storm synth", mutedPluck: "muted pluck", glassBell: "glass bells", ePiano: "electric piano", breathy: "breathy flute",
-  glacier: "glacial bells", vibes: "vibraphone", squarePluck: "square pluck", pluck: "bright pluck", feltPiano: "felt piano",
-};
+// Only live data shapes the music: weather and air quality (Open-Meteo), road traffic (TomTom) and the
+// city's local time. The city itself only gives its musical key and its melody hook, so it stays recognisable.
 
 export type WeatherInput = {
   condition: string;
@@ -34,48 +22,47 @@ export type WeatherInput = {
 
 export type AirInput = { usAqi: number | null };
 
+/** Live road traffic around the city centre (world.json, from TomTom). Shares are 0–1. */
+export type TrafficInput = { speedRatio: number; congestion: number; slow?: number; heavy: number; jam: number; closed?: number };
+
+/** What live traffic does to the song (null when TomTom has no data for the city). */
+export type TrafficSound = {
+  congestion: number;
+  speedRatio: number;
+  /** Share of roads in heavy traffic or jams: drives stop-and-go breaks */
+  stopGo: number;
+};
+
 export type SoundRecipe = {
   cityId: string;
   hasWeather: boolean;
   mood: { id: string; name: string; family: string; style: string };
+  band: Band;
+  genreLabel: string;
   tempo: number;
   scale: Scale;
   key: MusicalKey;
   /** MIDI note of the key's root in octave 3 */
   rootMidi: number;
-  grooveId: GrooveId;
-  groove: Groove;
-  biome: Biome;
-  biomeProfile: BiomeProfile;
-  coastal: boolean;
-  density: DensityTier;
-  densityPerKm2: number;
+  /** Chord roots per bar (0-based scale degrees) */
+  progression: number[];
+  traffic: TrafficSound | null;
   /** 0–1 controls */
   energy: number;
   brightness: number;
   grit: number;
   wetness: number;
-  crowd: number;
   wind: number;
-  gust: number;
   rain: number;
-  snow: number;
-  heat: number;
   cold: number;
-  humidity: number;
-  clearSky: number;
   seed: number;
   localTime: string;
-  /** Melody instrument, chosen by the mood (live data) */
-  leadVoice: LeadVoice;
-  /** Guest instrument and accents: a small colour, never the song's structure */
-  culture: CultureChoice;
-  /** "Why it sounds like this": live data first, place traits second */
-  reasons: { live: string[]; place: string[] };
+  /** "Why it sounds like this", one line per data source */
+  reasons: string[];
   layers: string[];
 };
 
-export type RecipeOverrides = { moodId?: string; biome?: Biome };
+export type RecipeOverrides = { moodId?: string };
 
 const clamp = (v: number, min = 0, max = 1) => Math.min(max, Math.max(min, v));
 const finite = (v: number | null | undefined, fallback = 0) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
@@ -89,10 +76,9 @@ function hash(text: string): number {
   return h >>> 0;
 }
 
-/** How busy a city usually is at this local hour, 0–1. */
+/** How busy a city usually is at this local hour, 0–1 (used only where there is no traffic data). */
 function timeOfDayEnergy(hour: number, weekday: number): number {
-  const weekendNight = (weekday === 5 || weekday === 6) && hour >= 21;
-  if (weekendNight) return 0.95;
+  if ((weekday === 5 || weekday === 6) && hour >= 21) return 0.9;
   if (hour < 5) return 0.1;
   if (hour < 7) return 0.35;
   if (hour < 10) return 0.7;
@@ -102,25 +88,23 @@ function timeOfDayEnergy(hour: number, weekday: number): number {
 }
 
 function gritLabel(aqi: number): string {
-  if (aqi <= 50) return "crystal clear";
-  if (aqi <= 100) return "light grit";
-  if (aqi <= 150) return "hazy grit";
-  return "heavy grit";
+  if (aqi <= 50) return "clean sound";
+  if (aqi <= 100) return "a little tape grit";
+  if (aqi <= 150) return "hazy, crunchy sound";
+  return "heavy distortion";
 }
 
-/** Turn a city, its live conditions and the current time into the controls the engine plays. */
+/** Turn a city's live conditions and local time into the controls the engine plays. */
 export function createSoundRecipe(
   city: City,
   weather: WeatherInput | null,
   air: AirInput | null,
+  trafficInput: TrafficInput | null = null,
   now: Date = new Date(),
   overrides: RecipeOverrides = {},
 ): SoundRecipe {
   const seed = hash(city.id);
   const clock = localClock(city.tz, city.lat, city.lon, now);
-  const biome = overrides.biome ?? city.biome ?? "temperate";
-  const biomeProfile = BIOMES[biome];
-  const density = densityTier(finite(city.densityPerKm2, 3000));
   const usAqi = air && typeof air.usAqi === "number" && Number.isFinite(air.usAqi) ? air.usAqi : null;
 
   const conditions: Conditions = {
@@ -135,109 +119,90 @@ export function createSoundRecipe(
     windKmh: Math.max(0, finite(weather?.windKmh)),
     gustKmh: Math.max(0, finite(weather?.gustKmh)),
     usAqi,
-    biome,
-    coastal: !!city.coastal,
     clock,
   };
 
   const mood = (overrides.moodId && MOOD_BY_ID.get(overrides.moodId)) || pickMood(conditions);
-  const groove = GROOVES[mood.groove];
+  const band = bandFor(mood.family);
+  const genre = GENRES[band.genre];
+  // The weather's mood decides minor or major; the genre decides which mode of it sounds right
+  const scale: Scale = SCALES[mood.scale].minor ? genre.modes.minor : genre.modes.major;
+
+  const traffic: TrafficSound | null =
+    trafficInput && Number.isFinite(trafficInput.congestion) && Number.isFinite(trafficInput.speedRatio)
+      ? {
+          congestion: clamp(trafficInput.congestion),
+          speedRatio: clamp(trafficInput.speedRatio),
+          stopGo: clamp(finite(trafficInput.heavy) + finite(trafficInput.jam) * 2),
+        }
+      : null;
 
   const wind = clamp(Math.max(conditions.windKmh, conditions.gustKmh * 0.65) / 55);
-  const gust = clamp((conditions.gustKmh - conditions.windKmh) / 40);
   const rain = clamp(conditions.precipitationMm / 4);
   const snow = clamp(conditions.snowfallCm / 2);
   const fog = conditions.code === 45 || conditions.code === 48;
   const storm = [95, 96, 99].includes(conditions.code);
   const clearSky = clamp(1 - conditions.cloudCover / 100);
-  const heat = clamp((conditions.temperatureC - 28) / 12);
   const cold = clamp(-conditions.temperatureC / 20);
-  const humidity = clamp(conditions.humidity / 100);
   const intensity = clamp(Math.max(rain, snow * 0.7, storm ? 1 : 0, wind * 0.8));
-  const crowd = density.crowd;
 
-  const energy = clamp(
-    timeOfDayEnergy(clock.hour, clock.weekday) * 0.3 +
-      intensity * 0.2 +
-      wind * 0.1 +
-      crowd * 0.2 +
-      clamp((mood.bpm - 60) / 114) * 0.2,
-  );
-  const tempo = Math.round(clamp(mood.bpm + density.bpmShift + (energy - 0.5) * 8, 56, 180));
+  // Traffic sets the tempo inside the genre's own range (a bossa stays a bossa): empty roads at the bottom,
+  // gridlock (about 60% congested) at the top. Without traffic data the local time of day stands in.
+  const busy = traffic ? clamp(traffic.congestion / 0.6) : timeOfDayEnergy(clock.hour, clock.weekday);
+  const energy = clamp(busy * 0.6 + intensity * 0.4);
+  const [slow, fast] = genre.tempo;
+  const tempo = Math.round(slow + (fast - slow) * busy ** 0.8);
+
   const daylight = clamp((clock.sunElevation + 6) / 30);
   const brightness = clamp(0.15 + clearSky * 0.4 + daylight * 0.35 + (fog ? -0.2 : 0) + cold * 0.1, 0.1, 0.95);
-  const aqiGrit = usAqi === null ? 0 : clamp((usAqi - 50) / 200);
-  const grit = clamp(aqiGrit + crowd * 0.08);
-  const wetness = clamp(Math.max(rain, snow * 0.6, fog ? 0.5 : 0, humidity > 0.85 ? 0.25 : 0));
+  const grit = usAqi === null ? 0 : clamp((usAqi - 50) / 200);
+  const wetness = clamp(Math.max(rain, snow * 0.6, fog ? 0.5 : 0, conditions.humidity > 85 ? 0.25 : 0));
 
-  const key = cityKey(seed, mood.scale);
+  const key = cityKey(seed, scale);
   const localTime = `${String(clock.hour).padStart(2, "0")}:${String(clock.minute).padStart(2, "0")}`;
+  const bank = SCALES[scale].minor ? genre.progressions.minor : genre.progressions.major;
+  const progression = bank[seed % bank.length];
 
-  const leadVoice = MOOD_LEAD[mood.family] ?? "feltPiano";
-  const culture = cultureFor(city.id, city.country);
-
-  // Live data decides the song; these lines come first and carry ~80% of the result.
   const airNote = usAqi === null ? "" : mood.family === "Air" ? `, ${gritLabel(usAqi)}` : "";
-  const live = [`${mood.because(conditions)} → ${mood.name}${airNote}`];
-  live.push(`${mood.family} mood → ${LEAD_LABEL[leadVoice]} lead`);
-  if (usAqi !== null && mood.family !== "Air") live.push(`Air quality ${usAqi} → ${gritLabel(usAqi)}`);
-  if (conditions.windKmh >= 20) live.push(`Wind ${Math.round(conditions.windKmh)} km/h → filter sweeps`);
-  if (heat > 0.15) live.push(`${Math.round(conditions.temperatureC)}°C → heat shimmer`);
-  if (cold > 0.15) live.push(`${Math.round(conditions.temperatureC)}°C → glassy, high register`);
+  const reasons = [`${mood.because(conditions)} → ${mood.name}${airNote} → ${band.label}`];
+  reasons.push(
+    traffic
+      ? `Traffic ${Math.round(traffic.congestion * 100)}% congested, cars at ${Math.round(traffic.speedRatio * 100)}% of normal speed → ${tempo} BPM (${genre.label} runs ${slow}–${fast})`
+      : `No live traffic data here → ${tempo} BPM from the time of day (${genre.label} runs ${slow}–${fast})`,
+  );
+  if (traffic && traffic.stopGo >= 0.12) reasons.push(`Stop-and-go on ${Math.round(traffic.stopGo * 100)}% of roads → the band stops dead on beat 4 now and then`);
+  if (usAqi !== null && mood.family !== "Air") reasons.push(`Air quality ${usAqi} → ${gritLabel(usAqi)}`);
+  if (rain > 0 || conditions.precipitationMm > 0.2) reasons.push(`${conditions.precipitationMm.toFixed(1)} mm of rain → rain on the mix`);
+  if (conditions.windKmh >= 20) reasons.push(`Wind ${Math.round(conditions.windKmh)} km/h → wind and filter sweeps`);
+  reasons.push(`${localTime} local, ${daylight > 0.5 ? "daylight" : daylight > 0 ? "twilight" : "dark"} → ${brightness > 0.6 ? "bright" : brightness > 0.35 ? "mellow" : "dark"} tone`);
 
-  // Place traits only colour it (~20%).
-  const place = [
-    culture.signature
-      ? `${culture.signature.label} → ${culture.guestLabel}`
-      : `${culture.label} → ${culture.guestLabel} & ${culture.accentLabel}`,
-    `${biomeProfile.label} → ${biomeProfile.textureLabel}`,
-    `${Math.round(finite(city.densityPerKm2)).toLocaleString("en-US")} people/km² → ${density.label.toLowerCase()}`,
-  ];
-  if (city.coastal) place.push("By the sea → waves & dub echoes");
-
-  const layers = [LEAD_LABEL[leadVoice], "pad"];
-  if (!groove.beatless) layers.push(groove.logDrum ? "log-drum bass" : "bass", "drums");
-  layers.push(culture.guestLabel);
-  if (!groove.beatless) layers.push(culture.accentLabel);
-  layers.push(biomeProfile.textureLabel);
+  const layers = [SAMPLES[band.chords].label, SAMPLES[band.bass].label, SAMPLES[band.lead].label];
+  if (genre.drums) layers.push("drums");
   if (rain > 0 || conditions.precipitationMm > 0.2) layers.push("rain");
   if (wind > 0.3) layers.push("wind");
-  if (city.coastal) layers.push("waves");
-  if (crowd >= 0.5) layers.push(crowd >= 0.75 ? "crowd & traffic" : "city hum");
 
   return {
     cityId: city.id,
     hasWeather: !!weather,
     mood: { id: mood.id, name: mood.name, family: mood.family, style: mood.style },
+    band,
+    genreLabel: genre.label,
     tempo,
-    scale: mood.scale,
+    scale,
     key,
     rootMidi: 48 + key.pitchClass,
-    grooveId: mood.groove,
-    groove,
-    biome,
-    biomeProfile,
-    coastal: !!city.coastal,
-    density,
-    densityPerKm2: finite(city.densityPerKm2),
+    progression,
+    traffic,
     energy,
     brightness,
     grit,
     wetness,
-    crowd,
     wind,
-    gust,
     rain,
-    snow,
-    heat,
     cold,
-    humidity,
-    clearSky,
     seed,
     localTime,
-    leadVoice,
-    culture,
-    reasons: { live, place },
-    layers,
+    reasons,
+    layers: [...new Set(layers)],
   };
 }

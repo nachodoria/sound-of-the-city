@@ -2,9 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { City } from "@/components/planet/types";
-import { PLACE_SHARE } from "@/components/soundscape/cultures";
 import { getSoundEngine, recipeSignature } from "@/components/soundscape/engine";
-import { createSoundRecipe, type AirInput, type WeatherInput } from "@/components/soundscape/recipe";
+import { createSoundRecipe, type AirInput, type TrafficInput, type WeatherInput } from "@/components/soundscape/recipe";
 
 type Weather = WeatherInput & { time: string };
 
@@ -12,6 +11,7 @@ type Props = {
   city: City;
   weather: Weather | null;
   air: AirInput | null;
+  traffic: TrafficInput | null;
   generatedAt?: string;
   dataMessage?: string;
 };
@@ -49,14 +49,14 @@ function Meter({ label, value }: { label: string; value: number }) {
   );
 }
 
-export function SoundscapePanel({ city, weather, air, generatedAt, dataMessage }: Props) {
+export function SoundscapePanel({ city, weather, air, traffic, generatedAt, dataMessage }: Props) {
   const engine = getSoundEngine();
   const playing = useSyncExternalStore(engine.subscribe, engine.isPlaying, () => false);
   const now = useMinuteClock();
   const [busy, setBusy] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
 
-  const recipe = useMemo(() => createSoundRecipe(city, weather, air, now), [city, weather, air, now]);
+  const recipe = useMemo(() => createSoundRecipe(city, weather, air, traffic, now), [city, weather, air, traffic, now]);
 
   // Selecting a city turns its music up to full (from the hover preview, if one was playing).
   // After that, only real changes in the music crossfade, and a Stop is respected until the city changes.
@@ -90,7 +90,6 @@ export function SoundscapePanel({ city, weather, air, generatedAt, dataMessage }
 
   const observedAt = formatUtc(weather?.time);
   const updatedAt = formatUtc(generatedAt);
-  const { biomeProfile, density } = recipe;
 
   return (
     <section
@@ -107,7 +106,7 @@ export function SoundscapePanel({ city, weather, air, generatedAt, dataMessage }
 
       <p className="mt-3 text-[28px] font-semibold leading-none tracking-tight text-cyan-100">{recipe.mood.name}</p>
       <p className="mt-2 text-xs text-slate-300">
-        {recipe.mood.style}
+        {recipe.genreLabel}
         <span className="text-slate-500"> / </span>
         <span className="tabular-nums">{recipe.tempo} BPM</span>
         <span className="text-slate-500"> / </span>
@@ -117,38 +116,22 @@ export function SoundscapePanel({ city, weather, air, generatedAt, dataMessage }
       </p>
 
       <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
-        <span className="rounded-md bg-rose-400/15 px-2 py-1 text-rose-200">{recipe.culture.signature?.label ?? recipe.culture.label}</span>
-        <span className="rounded-md bg-emerald-400/15 px-2 py-1 text-emerald-200" title={biomeProfile.description}>
-          {biomeProfile.label}
-        </span>
-        <span className="rounded-md bg-amber-300/15 px-2 py-1 text-amber-100">{density.label}</span>
-        {recipe.coastal ? <span className="rounded-md bg-sky-400/15 px-2 py-1 text-sky-200">Coastal</span> : null}
+        <span className="rounded-md bg-amber-300/15 px-2 py-1 text-amber-100">{recipe.band.label}</span>
         <span className="rounded-md bg-slate-800 px-2 py-1 text-slate-300">{weather?.condition ?? "No live weather"}</span>
       </div>
 
       <div className="mt-4 space-y-1.5">
+        {recipe.traffic && <Meter label="Traffic" value={recipe.traffic.congestion} />}
         <Meter label="Energy" value={recipe.energy} />
         <Meter label="Brightness" value={recipe.brightness} />
         <Meter label="Grit" value={recipe.grit} />
         <Meter label="Wetness" value={recipe.wetness} />
-        <Meter label="Crowd" value={recipe.crowd} />
       </div>
 
       <div className="mt-4 border-t border-slate-800 pt-3">
         <p className="text-[11px] font-medium text-slate-400">Why it sounds like this</p>
-        <div className="mt-2 flex h-1.5 overflow-hidden rounded-full" aria-hidden="true">
-          <i className="bg-cyan-300" style={{ width: `${(1 - PLACE_SHARE) * 100}%` }} />
-          <i className="bg-amber-300/70" style={{ width: `${PLACE_SHARE * 100}%` }} />
-        </div>
-        <p className="mt-2 text-[11px] text-cyan-200">Live conditions · {Math.round((1 - PLACE_SHARE) * 100)}%</p>
-        <ul className="mt-1 space-y-1 text-xs text-slate-200">
-          {recipe.reasons.live.map((reason) => (
-            <li key={reason}>{reason}</li>
-          ))}
-        </ul>
-        <p className="mt-2 text-[11px] text-amber-200">The place · {Math.round(PLACE_SHARE * 100)}%</p>
-        <ul className="mt-1 space-y-1 text-xs text-slate-400">
-          {recipe.reasons.place.map((reason) => (
+        <ul className="mt-2 space-y-1 text-xs text-slate-200">
+          {recipe.reasons.map((reason) => (
             <li key={reason}>{reason}</li>
           ))}
         </ul>

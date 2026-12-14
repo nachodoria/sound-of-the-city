@@ -5,7 +5,7 @@ import { PixelPlanet, type City } from "@/components/planet/PixelPlanet";
 import { CitySearch } from "@/components/CitySearch";
 import { SoundscapePanel } from "@/components/SoundscapePanel";
 import { getSoundEngine } from "@/components/soundscape/engine";
-import { createSoundRecipe } from "@/components/soundscape/recipe";
+import { createSoundRecipe, type TrafficInput } from "@/components/soundscape/recipe";
 import citiesData from "@/public/planet/data/cities.json";
 
 const cities = citiesData as City[];
@@ -35,7 +35,7 @@ type Weather = {
 type WorldData = {
   version: 1;
   generatedAt: string;
-  places: Record<string, { weather: Weather | null; air: { usAqi: number | null } | null }>;
+  places: Record<string, { weather: Weather | null; air: { usAqi: number | null } | null; traffic?: TrafficInput | null }>;
 };
 
 function isWorldData(value: unknown): value is WorldData {
@@ -75,6 +75,7 @@ export default function Home() {
   );
   const selectedWeather = selectedCityId ? world?.places[selectedCityId]?.weather ?? null : null;
   const selectedAir = selectedCityId ? world?.places[selectedCityId]?.air ?? null : null;
+  const selectedTraffic = selectedCityId ? world?.places[selectedCityId]?.traffic ?? null : null;
 
   // Closing the city view stops the music.
   useEffect(() => {
@@ -114,7 +115,7 @@ export default function Home() {
           return;
         }
         const place = worldRef.current?.places[city.id];
-        void engine.preview(createSoundRecipe(city, place?.weather ?? null, place?.air ?? null)).catch(() => undefined);
+        void engine.preview(createSoundRecipe(city, place?.weather ?? null, place?.air ?? null, place?.traffic ?? null)).catch(() => undefined);
       },
       hoveredCityId ? HOVER_DWELL_MS : HOVER_LEAVE_MS,
     );
@@ -153,6 +154,7 @@ export default function Home() {
             city={selectedCity}
             weather={selectedWeather}
             air={selectedAir}
+            traffic={selectedTraffic}
             generatedAt={world?.generatedAt}
             dataMessage={dataMessage}
           />

@@ -23,22 +23,8 @@ export const SCALES: Record<Scale, { label: string; intervals: number[]; minor: 
   minorPentatonic: { label: "minor pentatonic", intervals: [0, 3, 5, 7, 10], minor: true },
 };
 
-/** Chord roots as scale degrees (0-based), one per bar, looped. */
-export const PROGRESSIONS: Record<Scale, number[]> = {
-  major: [0, 4, 5, 3],
-  lydian: [0, 1, 0, 4],
-  mixolydian: [0, 6, 3, 0],
-  majorPentatonic: [0, 3, 1, 4],
-  dorian: [0, 3, 0, 6],
-  aeolian: [0, 5, 2, 6],
-  phrygian: [0, 1, 0, 6],
-  phrygianDominant: [0, 1, 6, 0],
-  minorPentatonic: [0, 3, 2, 4],
-};
-
 const NOTE_NAMES = ["C", "D♭", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
 
-/** Camelot wheel: number → pitch class of the minor (A) and major (B) key. */
 const CAMELOT_MINOR = [8, 3, 10, 5, 0, 7, 2, 9, 4, 11, 6, 1];
 const CAMELOT_MAJOR = [11, 6, 1, 8, 3, 10, 5, 0, 7, 2, 9, 4];
 
@@ -63,10 +49,3 @@ export function degreeToMidi(rootMidi: number, scale: Scale, degree: number): nu
   const index = ((degree % steps.length) + steps.length) % steps.length;
   return rootMidi + octave * 12 + steps[index];
 }
-
-/** Triad (or stacked thirds on pentatonic scales) on a scale degree. */
-export function chordMidi(rootMidi: number, scale: Scale, degree: number, size = 3): number[] {
-  return Array.from({ length: size }, (_, i) => degreeToMidi(rootMidi, scale, degree + i * 2));
-}
-
-export const midiToHz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
