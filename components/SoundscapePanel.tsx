@@ -21,22 +21,34 @@ type MeterProps = { label: string; value: number };
 
 type MixPart = { instrument: Instrument; label: string; roles: string[] };
 
-const METER_SEGMENTS = 10;
-
-function formatUtc(value: string | undefined): string | null {
+/** "12 min ago", "3 h ago": the feed is hourly, so relative time reads better than a UTC clock. */
+function formatAge(value: string | undefined, now: Date): string | null {
   if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short" }).format(date);
+  const time = new Date(value).getTime();
+  if (Number.isNaN(time)) return null;
+  const minutes = Math.max(0, Math.round((now.getTime() - time) / 60_000));
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  return `${Math.round(minutes / 60)} h ago`;
 }
 
 function airQualityLabel(value: number): string {
   if (value <= 50) return "Good";
   if (value <= 100) return "Moderate";
-  if (value <= 150) return "Sensitive groups";
+  if (value <= 150) return "Unhealthy for sensitive groups";
   if (value <= 200) return "Unhealthy";
   if (value <= 300) return "Very unhealthy";
   return "Hazardous";
+}
+
+function sentenceCase(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+/** "piano, bass and drums" */
+function listJoin(items: string[]): string {
+  if (items.length < 2) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
 /** Re-render once a minute so local-time moods (rush hour, golden hour) stay current. */
@@ -50,26 +62,34 @@ function useMinuteClock(): Date {
 }
 
 function Meter({ label, value }: MeterProps) {
-  const lit = Math.round(Math.min(1, Math.max(0, value)) * METER_SEGMENTS);
+  const percent = Math.round(Math.min(1, Math.max(0, value)) * 100);
   return (
-    <div className="flex items-center gap-2" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)}>
-      <span className="w-[4.5rem] shrink-0 font-terminal text-lg leading-5 text-slate-300">{label}</span>
-      <span className="flex flex-1 gap-[3px]" aria-hidden="true">
-        {Array.from({ length: METER_SEGMENTS }, (_, i) => (
-          <i key={i} className={`h-2.5 flex-1 ${i < lit ? "bg-cyan-300" : "bg-slate-800"}`} style={i < lit ? { opacity: 0.45 + (i / METER_SEGMENTS) * 0.55 } : undefined} />
-        ))}
+    <div className="grid grid-cols-[6.5rem_1fr_2.5rem] items-center gap-3" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+      <span className="text-small text-muted">{label}</span>
+      <span className="h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden="true">
+        <span className="block h-full rounded-full bg-text/80" style={{ width: `${percent}%` }} />
       </span>
+      <span className="text-right text-small tabular-nums text-muted">{percent}</span>
     </div>
   );
 }
 
-function SummaryMetric({ label, value, detail }: { label: string; value: string; detail: string }) {
+/** One live reading: a big number and what it means. Missing data says so plainly instead of showing a dash. */
+function Reading({ label, value, detail }: { label: string; value: string | null; detail: string }) {
   return (
-    <div className="pixel-tile min-w-0 bg-[#0a1622] px-2.5 py-2">
-      <p className="font-display text-[9px] leading-4 text-cyan-200">{label}</p>
-      <p className="mt-1 truncate font-terminal text-2xl leading-6 tabular-nums text-slate-50">{value}</p>
-      <p className="mt-0.5 min-h-5 font-terminal text-base leading-5 text-slate-300">{detail}</p>
+    <div className="min-w-0">
+      <dt className="text-small text-muted">{label}</dt>
+      <dd className={`mt-1 tabular-nums ${value ? "text-lead font-semibold text-text" : "text-small text-muted"}`}>{value ?? "No data here"}</dd>
+      {value && <dd className="text-small text-muted">{detail}</dd>}
     </div>
+  );
+}
+
+function PlayIcon({ playing }: { playing: boolean }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4" fill="currentColor" shapeRendering="crispEdges">
+      {playing ? <rect x="3" y="3" width="10" height="10" /> : <path d="M4 2h2v1h2v1h2v1h2v1h2v4h-2v1h-2v1H8v1H6v1H4z" />}
+    </svg>
   );
 }
 
@@ -80,7 +100,8 @@ export function SoundscapePanel({ city, weather, air, traffic, generatedAt, data
   const [busy, setBusy] = useState(false);
   const [starting, setStarting] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
-  const [mobileView, setMobileView] = useState<"overview" | "playing">("overview");
+  // Phones show a short sheet (city, mood, play); the rest opens on request. Desktop always shows everything.
+  const [expanded, setExpanded] = useState(false);
 
   const recipe = useMemo(() => createSoundRecipe(city, weather, air, traffic, now), [city, weather, air, traffic, now]);
 
@@ -145,186 +166,159 @@ export function SoundscapePanel({ city, weather, air, traffic, generatedAt, data
     return [...parts.values()];
   }, [recipe.band]);
 
-  const observedAt = formatUtc(weather?.time);
-  const updatedAt = formatUtc(generatedAt);
+  const observedAge = formatAge(weather?.time, now);
+  const updatedAge = formatAge(generatedAt, now);
   const hasAqi = typeof air?.usAqi === "number" && Number.isFinite(air.usAqi);
   const playbackPending = busy || starting;
-  const playbackStatus = audioError ? "Unavailable" : playbackPending ? "Starting" : playing ? "Playing" : "Stopped";
-  const playbackStatusStyle = audioError
-    ? "border-rose-400/30 bg-rose-400/10 text-rose-200"
-    : playing
-      ? "border-emerald-300/30 bg-emerald-300/10 text-emerald-200"
-      : playbackPending
-        ? "border-amber-300/30 bg-amber-300/10 text-amber-100"
-        : "border-slate-600 bg-slate-800/80 text-slate-300";
+  const bandNames = [
+    ...mixParts.map((part) => part.label.toLowerCase()),
+    ...(GENRES[recipe.band.genre].drums ? ["drums"] : []),
+  ];
+  const textures = [
+    ...(recipe.rain > 0 || recipe.mood.family === "Rain" ? ["rain"] : []),
+    ...(recipe.wind > 0.2 ? ["wind"] : []),
+  ];
+  const status = audioError
+    ? "Sound could not start. Check that this tab isn't muted, then try again."
+    : playbackPending
+      ? "Loading the instruments…"
+      : playing
+        ? `Playing ${listJoin(bandNames)}${textures.length ? `, with ${listJoin(textures)} in the background` : ""}.`
+        : "Stopped.";
 
   return (
-    <div className="w-full">
-      <div role="group" aria-label="City panel views" className="pixel-panel mx-auto mb-3 grid w-full max-w-[42rem] grid-cols-2 gap-1 bg-[#07111c] p-1 lg:hidden">
+    <section
+      key={city.id}
+      aria-labelledby="mood-title"
+      className="rise-in flex max-h-[min(85dvh,46rem)] w-full flex-col sm:max-w-xl overflow-hidden rounded-t-card border border-line bg-surface text-text shadow-float lg:w-[26rem] lg:rounded-card"
+    >
+      <div className="overflow-y-auto overscroll-contain px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6 lg:pt-6 lg:pb-6">
+        {/* Grab handle: the sheet's affordance on phones */}
+        <span aria-hidden="true" className="mx-auto mb-3 block h-1 w-10 rounded-full bg-line lg:hidden" />
+
+        <header className="flex items-baseline justify-between gap-4">
+          <p className="min-w-0 truncate text-body">
+            <span className="font-semibold">{city.name}</span>
+            <span className="text-muted">, {city.country}</span>
+          </p>
+          <p className="shrink-0 text-small tabular-nums text-muted">
+            <span className="text-text">{recipe.localTime}</span> local time
+          </p>
+        </header>
+
+        <h1 id="mood-title" className="mt-3 font-pixel text-title tracking-tight text-balance lg:text-display">
+          {recipe.mood.name}
+        </h1>
+        <p className="mt-1 text-small text-muted">
+          {sentenceCase(recipe.genreLabel)} at <span className="tabular-nums">{recipe.tempo}</span> BPM, in {recipe.key.name}
+        </p>
+
+        <div className="mt-5 flex items-center gap-4">
+          <button
+            type="button"
+            onClick={togglePlayback}
+            disabled={playbackPending}
+            aria-pressed={playing}
+            className="focus-ring inline-flex min-h-12 shrink-0 items-center gap-2.5 rounded-control bg-accent px-5 text-body font-semibold text-accent-ink transition-colors duration-(--duration-fast) ease-out hover:bg-accent-hover active:translate-y-px disabled:cursor-wait disabled:bg-raised disabled:text-muted"
+          >
+            {playbackPending ? (
+              <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+            ) : (
+              <PlayIcon playing={playing} />
+            )}
+            {playbackPending ? "Starting" : playing ? "Stop" : `Listen to ${city.name}`}
+          </button>
+          <p className="flex min-w-0 items-start gap-2 text-small text-muted" aria-live="polite" role={audioError ? "alert" : undefined}>
+            <span
+              aria-hidden="true"
+              className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${audioError ? "bg-error" : playing ? "on-air bg-accent" : "bg-line"}`}
+            />
+            <span className={audioError ? "text-error" : undefined}>{status}</span>
+          </p>
+        </div>
+
         <button
           type="button"
-          aria-pressed={mobileView === "overview"}
-          onClick={() => setMobileView("overview")}
-          className={`min-h-12 px-3 font-display text-[9px] leading-4 uppercase tracking-wide transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200 motion-reduce:transition-none ${mobileView === "overview" ? "bg-cyan-300 text-slate-950" : "text-slate-300 hover:bg-slate-800 hover:text-slate-50"}`}
+          aria-expanded={expanded}
+          aria-controls="mix-details"
+          onClick={() => setExpanded((open) => !open)}
+          className="focus-ring -mx-2 mt-3 inline-flex min-h-11 items-center gap-2 rounded-control px-2 text-small font-semibold text-text transition-colors duration-(--duration-fast) hover:bg-raised lg:hidden"
         >
-          Overview
+          {expanded ? "Hide the live readings" : "See the live readings"}
+          <svg aria-hidden="true" viewBox="0 0 16 16" className={`h-4 w-4 transition-transform duration-(--duration-base) ${expanded ? "rotate-180" : ""}`} fill="none">
+            <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="2" />
+          </svg>
         </button>
-        <button
-          type="button"
-          aria-pressed={mobileView === "playing"}
-          onClick={() => setMobileView("playing")}
-          className={`min-h-12 px-3 font-display text-[9px] leading-4 uppercase tracking-wide transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200 motion-reduce:transition-none ${mobileView === "playing" ? "bg-cyan-300 text-slate-950" : "text-slate-300 hover:bg-slate-800 hover:text-slate-50"}`}
-        >
-          Now playing
-        </button>
-      </div>
 
-      <div className="grid gap-3 lg:flex lg:items-end lg:justify-between lg:gap-8">
-        <section
-          aria-labelledby="city-summary-title"
-          className={`${mobileView === "overview" ? "block" : "hidden"} pixel-panel mx-auto max-h-[calc(100dvh-10rem)] w-full max-w-[42rem] min-w-0 overflow-y-auto overscroll-contain bg-[#07111c] p-4 text-slate-100 sm:p-5 lg:mx-0 lg:block lg:w-[22rem] lg:shrink-0 lg:max-h-[calc(100dvh-3rem)]`}
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="font-display text-[9px] leading-5 text-cyan-300">CITY SUMMARY</p>
-              <h1 id="city-summary-title" className="mt-1 truncate font-terminal text-2xl leading-7 text-slate-100">
-                {city.name}<span className="font-normal text-slate-400">, {city.country}</span>
-              </h1>
-            </div>
-            <p className="shrink-0 text-right font-terminal text-lg leading-5 tabular-nums text-slate-300">
-              <span className="block text-xl text-slate-100">{recipe.localTime}</span>
-              <span className="text-base text-slate-400">local time</span>
-            </p>
-          </div>
-
-          <div className="mt-4">
-            <p className="font-display text-[9px] leading-5 text-slate-300">THE CITY SOUNDS LIKE</p>
-            <p className="mt-1 font-terminal text-4xl leading-9 tracking-tight text-cyan-100">{recipe.mood.name}</p>
-            <p className="mt-1 font-terminal text-lg leading-6 text-slate-200">
-              {recipe.genreLabel}<span className="px-1.5 text-slate-600">·</span>
-              <span className="tabular-nums">{recipe.tempo} BPM</span><span className="px-1.5 text-slate-600">·</span>
-              <span title={recipe.key.name}>{recipe.key.camelot}</span>
-            </p>
-          </div>
-
-          <div className="mt-4 grid grid-cols-3 gap-2">
-            <SummaryMetric
+        <div id="mix-details" className={`${expanded ? "block" : "hidden"} lg:block`}>
+          <dl className="mt-4 grid grid-cols-3 gap-4 border-t border-line pt-4 lg:mt-6">
+            <Reading
               label="Weather"
-              value={weather ? `${Math.round(weather.temperatureC)}°C` : "—"}
-              detail={weather ? weather.condition : "No current reading"}
+              value={weather ? `${Math.round(weather.temperatureC)}°C` : null}
+              detail={weather ? sentenceCase(weather.condition) : ""}
             />
-            <SummaryMetric
-              label="Air quality"
-              value={hasAqi ? String(Math.round(air!.usAqi!)) : "—"}
-              detail={hasAqi ? `US AQI · ${airQualityLabel(air!.usAqi!)}` : "No current reading"}
-            />
-            <SummaryMetric
+            <Reading label="Air quality" value={hasAqi ? `AQI ${Math.round(air!.usAqi!)}` : null} detail={hasAqi ? airQualityLabel(air!.usAqi!) : ""} />
+            <Reading
               label="Traffic"
-              value={recipe.traffic ? `${Math.round(recipe.traffic.congestion * 100)}%` : "—"}
-              detail={recipe.traffic ? "roads congested" : "No current reading"}
+              value={recipe.traffic ? `${Math.round(recipe.traffic.congestion * 100)}%` : null}
+              detail="of roads slowed"
             />
-          </div>
+          </dl>
 
-          <p className="mt-3 font-terminal text-lg leading-5 text-slate-300" aria-live="polite">
-            {dataMessage ?? "Live local conditions shape this city's sound."}
+          <p className="mt-4 text-small text-muted" aria-live="polite">
+            {dataMessage ?? "The music changes as these readings change."}
           </p>
 
-          <div className="mt-3 border-t-2 border-dashed border-slate-700 pt-2.5 font-terminal text-base leading-5 text-slate-400">
-            <p>{observedAt ? `Weather observed ${observedAt}` : "Weather observation time unavailable"}</p>
-            {updatedAt && <p>Data feed updated {updatedAt}</p>}
-          </div>
-
-          <details className="pixel-disclosure group mt-4 bg-[#091827]">
-            <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 bg-[#10263a] px-3 py-2 text-sm text-cyan-100 transition-colors hover:bg-[#16344b] focus-visible:outline-none motion-reduce:transition-none">
-              <span>
-                <span className="block font-display text-[9px] leading-5">SOUND DETAILS</span>
-                <span className="mt-1 block font-terminal text-lg leading-5 text-slate-200">Meters and why this mix was made</span>
-              </span>
-              <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center border-2 border-cyan-300/70 bg-[#07111c] text-cyan-100">
-                <svg viewBox="0 0 16 16" fill="none" className="h-4 w-4 transition-transform group-open:rotate-180 motion-reduce:transition-none">
-                  <path d="m3 6 5 5 5-5" stroke="currentColor" strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter" />
-                </svg>
-              </span>
+          <details className="disclosure group mt-4 border-t border-line">
+            <summary className="focus-ring -mx-2 flex min-h-12 items-center justify-between gap-3 rounded-control px-2 text-small font-semibold transition-colors duration-(--duration-fast) hover:bg-raised">
+              Why it sounds like this
+              <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4 transition-transform duration-(--duration-base) group-open:rotate-180" fill="none">
+                <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="2" />
+              </svg>
             </summary>
-            <div className="space-y-3 border-t-2 border-dashed border-slate-700 px-3 py-3">
+            <div className="space-y-5 pb-1 pt-2">
+              <ul className="space-y-2 text-small">
+                {recipe.reasons.map((reason) => <li key={reason} className="max-w-[60ch]">{reason}</li>)}
+              </ul>
+              <div>
+                <h2 className="text-small font-semibold">In the band</h2>
+                <ul className="mt-2 space-y-1" aria-label="Instruments and parts in this city's mix">
+                  {mixParts.map((part) => (
+                    <li key={part.instrument} className="flex justify-between gap-3 text-small">
+                      <span className="capitalize">{part.label}</span>
+                      <span className="text-muted">{part.roles.join(", ")}</span>
+                    </li>
+                  ))}
+                  {GENRES[recipe.band.genre].drums && (
+                    <li className="flex justify-between gap-3 text-small"><span>Drums</span><span className="text-muted">Rhythm</span></li>
+                  )}
+                  {textures.map((texture) => (
+                    <li key={texture} className="flex justify-between gap-3 text-small">
+                      <span className="capitalize">{texture}</span>
+                      <span className="text-muted">Weather texture</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
               <div className="space-y-2">
+                <h2 className="text-small font-semibold">Shape of the mix</h2>
                 {recipe.traffic && <Meter label="Traffic" value={recipe.traffic.congestion} />}
                 <Meter label="Energy" value={recipe.energy} />
                 <Meter label="Brightness" value={recipe.brightness} />
                 <Meter label="Grit" value={recipe.grit} />
                 <Meter label="Wetness" value={recipe.wetness} />
               </div>
-              <div>
-                <p className="font-display text-[9px] leading-5 text-slate-200">WHY THIS MIX</p>
-                <ul className="mt-1.5 space-y-1 font-terminal text-lg leading-5 text-slate-100">
-                  {recipe.reasons.map((reason) => <li key={reason}>{reason}</li>)}
-                </ul>
-              </div>
             </div>
           </details>
-        </section>
 
-        <section
-          aria-labelledby="now-playing-title"
-          className={`${mobileView === "playing" ? "block" : "hidden"} pixel-panel mx-auto max-h-[calc(100dvh-10rem)] w-full max-w-[42rem] min-w-0 overflow-y-auto overscroll-contain bg-[#07111c] p-4 text-slate-100 sm:p-5 lg:mx-0 lg:block lg:w-[20rem] lg:shrink-0 lg:max-h-[calc(100dvh-3rem)]`}
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="font-display text-[9px] leading-5 text-cyan-300">NOW PLAYING</p>
-              <h2 id="now-playing-title" className="mt-1 font-terminal text-2xl leading-7 text-slate-100">City mix</h2>
-            </div>
-            <span className={`inline-flex shrink-0 items-center gap-1.5 border-2 px-2 py-1 font-terminal text-lg leading-5 uppercase ${playbackStatusStyle}`} aria-live="polite">
-              <span aria-hidden="true" className={`h-2 w-2 ${audioError ? "bg-rose-300" : playbackPending ? "bg-amber-200" : playing ? "bg-emerald-200" : "bg-slate-400"}`} />
-              {playbackStatus}
-            </span>
-          </div>
-
-          <p className="mt-3 font-terminal text-lg leading-5 text-slate-300">{playing ? "Instruments in the current arrangement" : "Instruments in this city's arrangement"}</p>
-          <ul className="mt-2 divide-y-2 divide-dashed divide-slate-800" aria-label="Instruments and parts in this city's mix">
-            {mixParts.map((part) => (
-              <li key={part.instrument} className="flex items-center justify-between gap-3 py-2.5">
-                <span className="font-terminal text-2xl capitalize text-slate-50">{part.label}</span>
-                <span className="text-right font-terminal text-lg leading-5 text-slate-300">{part.roles.join(" · ")}</span>
-              </li>
-            ))}
-            {GENRES[recipe.band.genre].drums && (
-              <li className="flex items-center justify-between gap-3 py-2.5">
-                <span className="font-terminal text-2xl text-slate-50">Drums</span>
-                <span className="text-right font-terminal text-lg leading-5 text-slate-300">Rhythm</span>
-              </li>
-            )}
-            {(recipe.rain > 0 || recipe.mood.family === "Rain") && (
-              <li className="flex items-center justify-between gap-3 py-2.5">
-                <span className="font-terminal text-2xl text-slate-50">Rain ambience</span>
-                <span className="text-right font-terminal text-lg leading-5 text-slate-300">Weather texture</span>
-              </li>
-            )}
-            {recipe.wind > 0.2 && (
-              <li className="flex items-center justify-between gap-3 py-2.5">
-                <span className="font-terminal text-2xl text-slate-50">Wind ambience</span>
-                <span className="text-right font-terminal text-lg leading-5 text-slate-300">Weather texture</span>
-              </li>
-            )}
-          </ul>
-
-          {audioError && <p className="mt-2 font-terminal text-lg leading-5 text-rose-200" role="alert">{audioError}</p>}
-          <p className="mt-2 min-h-5 font-terminal text-lg leading-5 text-slate-300" aria-live="polite">
-            {playbackPending ? "Preparing this city's sound…" : audioError ? "Try again after checking your browser's audio settings." : playing ? "Live conditions shape the mix as they change." : "Ready when you are. Start this city's mix to listen."}
-          </p>
-
-          <div className="mt-4 border-t border-slate-800 pt-3">
-            <button
-              type="button"
-              onClick={togglePlayback}
-              disabled={playbackPending}
-              aria-pressed={playing}
-              className="inline-flex min-h-12 w-full items-center justify-center gap-2 border-2 border-cyan-100 bg-cyan-300 px-4 py-2.5 font-display text-[9px] leading-5 uppercase tracking-wide text-slate-950 shadow-[4px_4px_0_#030914] transition-colors hover:bg-cyan-200 active:bg-cyan-100 disabled:cursor-wait disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200 motion-reduce:transition-none"
-            >
-              {playbackPending ? "Starting…" : playing ? "Stop listening" : "Listen to this city"}
-            </button>
-          </div>
-        </section>
+          {(observedAge || updatedAge) && (
+            <p className="mt-3 text-caption text-muted">
+              {observedAge && <>Weather observed {observedAge}. </>}
+              {updatedAge && <>Readings refreshed {updatedAge}.</>}
+            </p>
+          )}
+        </div>
       </div>
-    </div>
+    </section>
   );
 }

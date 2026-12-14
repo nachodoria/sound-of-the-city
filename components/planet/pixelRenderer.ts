@@ -26,7 +26,7 @@ export function createPixelRenderer(container: HTMLElement, opts: { pixelSize?: 
   renderer.setPixelRatio(1);
   renderer.setClearColor(0x05060f, 1);
   const canvas = renderer.domElement;
-  Object.assign(canvas.style, { position: "absolute", left: "0", top: "0", display: "block", touchAction: "none", cursor: "grab" });
+  Object.assign(canvas.style, { position: "absolute", left: "0", top: "0", display: "block", touchAction: "none", cursor: "var(--cursor-default)" });
 
   const art = new THREE.WebGLRenderTarget(1, 1, {
     minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: true,

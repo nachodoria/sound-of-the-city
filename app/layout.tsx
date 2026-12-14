@@ -1,18 +1,17 @@
 import type { Metadata, Viewport } from "next";
-import { Press_Start_2P, VT323 } from "next/font/google";
+import { Atkinson_Hyperlegible_Next, Pixelify_Sans } from "next/font/google";
 import "./globals.css";
 
-const pixelDisplay = Press_Start_2P({
-  variable: "--font-pixel-display",
-  weight: "400",
+// Pixel type only where the planet's pixel art is echoed (mood name, wordmark); a highly legible sans for the rest.
+const pixelify = Pixelify_Sans({
+  variable: "--font-pixelify",
   subsets: ["latin"],
   display: "swap",
 });
 
-const pixelText = VT323({
-  variable: "--font-pixel-text",
-  weight: "400",
-  subsets: ["latin"],
+const atkinson = Atkinson_Hyperlegible_Next({
+  variable: "--font-atkinson",
+  subsets: ["latin", "latin-ext"],
   display: "swap",
 });
 
@@ -32,13 +31,13 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#05060f",
+  themeColor: "#0b1330",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${pixelDisplay.variable} ${pixelText.variable} h-full`}>
-      <body className="min-h-full flex flex-col font-terminal">{children}</body>
+    <html lang="en" className={`${pixelify.variable} ${atkinson.variable} h-full`}>
+      <body className="flex min-h-full flex-col font-sans">{children}</body>
     </html>
   );
 }

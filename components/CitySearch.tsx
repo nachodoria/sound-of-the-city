@@ -120,8 +120,8 @@ export function CitySearch({ onSelectCity, selectedCityId, className = "" }: Pro
   return (
     <div ref={containerRef} className={`relative w-full max-w-md ${className}`}>
       {/* Search Input Bar */}
-      <div className="pixel-panel relative flex items-center bg-[#07111c] transition-colors focus-within:border-cyan-300 focus-within:ring-2 focus-within:ring-cyan-300/50 motion-reduce:transition-none">
-        <div className="pl-3.5 text-cyan-300">
+      <div className="relative flex min-h-12 items-center rounded-control border border-line bg-surface shadow-float transition-colors duration-(--duration-fast) hover:border-muted/60 focus-within:border-accent">
+        <div className="pl-3.5 text-muted">
           <svg aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
@@ -138,9 +138,13 @@ export function CitySearch({ onSelectCity, selectedCityId, className = "" }: Pro
           }}
           onFocus={() => setIsOpen(true)}
           onKeyDown={handleKeyDown}
-          placeholder={selectedCity ? `Selected: ${selectedCity.name}, ${selectedCity.country}` : "Locate a city (e.g. Tokyo, Paris)..."}
+          placeholder={selectedCity ? `Find another city` : "Find a city"}
           aria-label="Search city"
-          className="w-full bg-transparent px-3 py-3 font-terminal text-xl leading-6 text-slate-50 placeholder:text-slate-400 focus:outline-none"
+          role="combobox"
+          aria-expanded={isOpen && query.trim() !== ""}
+          aria-controls="city-results"
+          aria-autocomplete="list"
+          className="w-full bg-transparent px-3 py-3 text-body text-text placeholder:text-muted focus:outline-none"
         />
 
         {query ? (
@@ -150,7 +154,7 @@ export function CitySearch({ onSelectCity, selectedCityId, className = "" }: Pro
               setQuery("");
               inputRef.current?.focus();
             }}
-            className="grid min-h-11 min-w-11 place-items-center text-slate-300 hover:bg-slate-800 hover:text-cyan-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200"
+            className="focus-ring mr-0.5 grid min-h-11 min-w-11 place-items-center rounded-control text-muted transition-colors duration-(--duration-fast) hover:bg-raised hover:text-text"
             aria-label="Clear search"
           >
             <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -158,15 +162,15 @@ export function CitySearch({ onSelectCity, selectedCityId, className = "" }: Pro
             </svg>
           </button>
         ) : (
-          <div className="pointer-events-none hidden shrink-0 border-l-2 border-dashed border-slate-700 px-3 font-terminal text-lg text-slate-300 sm:block">
-            ⌘K
-          </div>
+          <kbd className="pointer-events-none mr-3 hidden shrink-0 rounded border border-line px-1.5 font-sans text-caption text-muted [@media(hover:hover)]:block">
+            /
+          </kbd>
         )}
       </div>
 
       {/* Autocomplete Dropdown */}
       {isOpen && query.trim() !== "" && (
-        <div className="pixel-panel absolute left-0 right-0 top-full z-50 mt-2 max-h-80 overflow-y-auto bg-[#07111c] py-1">
+        <div id="city-results" role="listbox" aria-label="Matching cities" className="absolute left-0 right-0 top-full z-50 mt-2 max-h-80 overflow-y-auto rounded-control border border-line bg-surface p-1 shadow-float">
           {results.length > 0 ? (
             results.map((city, index) => {
               const isSelected = city.id === selectedCityId;
@@ -177,30 +181,23 @@ export function CitySearch({ onSelectCity, selectedCityId, className = "" }: Pro
                   key={city.id}
                   type="button"
                   onClick={() => handleSelect(city)}
+                  role="option"
+                  aria-selected={isHighlighted}
                   onMouseEnter={() => setHighlightedIndex(index)}
-                  className={`flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 px-4 py-2 text-left font-terminal text-xl leading-6 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200 motion-reduce:transition-none ${
-                    isHighlighted ? "bg-cyan-300 text-slate-950" : "text-slate-100 hover:bg-slate-800 hover:text-cyan-100"
+                  className={`focus-ring flex min-h-11 w-full items-baseline gap-2 rounded-control px-3 py-2 text-left transition-colors duration-(--duration-fast) ${
+                    isHighlighted ? "bg-raised" : ""
                   }`}
                 >
-                  <div className="flex items-center space-x-2.5 min-w-0">
-                    <svg aria-hidden="true" className={`h-4 w-4 shrink-0 ${isHighlighted ? "text-slate-950" : isSelected ? "text-cyan-300" : "text-slate-400"}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-                    </svg>
-                    <span className="truncate font-medium">{city.name}</span>
-                    <span className={`truncate text-base ${isHighlighted ? "text-slate-800" : "text-slate-400"}`}>({city.country})</span>
-                  </div>
-
-                  <span className={`ml-2 shrink-0 border-2 px-2 py-1 font-terminal text-base leading-4 ${isHighlighted ? "border-slate-700 bg-cyan-100 text-slate-900" : "border-slate-700 bg-slate-900 text-slate-300"}`}>
-                    {city.tz.split("/")[1]?.replace(/_/g, " ") || city.tz}
-                  </span>
+                  <span className="truncate text-body font-semibold text-text">{city.name}</span>
+                  <span className="truncate text-small text-muted">{city.country}</span>
+                  {isSelected && <span className="ml-auto shrink-0 text-caption text-accent">Playing</span>}
                 </button>
               );
             })
           ) : (
-            <div className="px-4 py-3 text-center font-terminal text-lg text-slate-300">
-              No cities found matching &quot;<span className="text-slate-200 font-medium">{query}</span>&quot;
-            </div>
+            <p className="px-3 py-3 text-small text-muted">
+              No city called &ldquo;<span className="text-text">{query}</span>&rdquo; yet. Try a nearby big city or the country name.
+            </p>
           )}
         </div>
       )}

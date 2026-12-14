@@ -162,7 +162,7 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
   const onDown = (e: PointerEvent) => {
     drag = { x: e.clientX, y: e.clientY, moved: 0 };
     try { canvas.setPointerCapture(e.pointerId); } catch { /* synthetic events have no capture target */ }
-    canvas.style.cursor = "grabbing";
+    canvas.style.cursor = "var(--cursor-grabbing)";
     vYaw = vPitch = 0; lastInteract = performance.now();
   };
   const onMove = (e: PointerEvent) => {
@@ -182,7 +182,7 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
   };
   const onUp = (e: PointerEvent) => {
     const wasClick = drag && drag.moved < 6;
-    drag = null; canvas.style.cursor = "grab";
+    drag = null; canvas.style.cursor = "var(--cursor-default)";
     if (!wasClick) return;
     const p = pick(e);
     if (p?.city) {
@@ -198,7 +198,7 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
   function emitHover(p: PlanetPoint | null) {
     const ci = p?.city ? cities.indexOf(p.city) : -1;
     if (ci !== hoverCity) { hoverCity = ci; setState(); }
-    if (!drag) canvas.style.cursor = p?.city ? "pointer" : "grab";
+    if (!drag) canvas.style.cursor = p?.city ? "var(--cursor-pointer)" : "var(--cursor-default)";
     const key = p?.city?.id ?? (p ? "planet" : "");
     if (key !== hoveredKey) { hoveredKey = key; opts.onHover?.(p); }
   }
@@ -256,7 +256,7 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
     const c = cities[ci], d = now();
     tag.setContent(`${ci}|${ci === selCity}|${ci === hoverCity}|${d.getUTCHours()}:${d.getUTCMinutes()}`, () => ({
       name: c.name,
-      meta: `${sunAltitude(d, c.lat, c.lon) > 0 ? "Day" : "Night"} · ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: c.tz })}`,
+      meta: `${sunAltitude(d, c.lat, c.lon) > 0 ? "Day" : "Night"}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: c.tz })}`,
       accent: ci === selCity && ci !== hoverCity ? "#ff6b4d" : "#ffd65c",
     }));
     tmp.project(camera);
