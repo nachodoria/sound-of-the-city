@@ -105,7 +105,7 @@ export function SoundscapePanel({ city, weather, air, traffic, generatedAt, data
 
   const recipe = useMemo(() => createSoundRecipe(city, weather, air, traffic, now), [city, weather, air, traffic, now]);
 
-  // Selecting a city starts its mix; while it is playing, live changes crossfade into the new recipe.
+  // Selecting a city starts its mix; while it is playing, live changes switch to the new recipe.
   const signature = recipeSignature(recipe);
   const startedFor = useRef<string | null>(null);
   const autoStarting = useRef(false);

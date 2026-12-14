@@ -64,7 +64,7 @@ Form: 2 bars of chords → 2 bars adding bass and light percussion → 8-bar sec
 - Bowed and blown notes swell slowly (cello ~0.3 s, flute ~0.2 s). The engine writes each bar one bar ahead and starts those instruments early by their measured delay, so they land on the beat.
 - Mix: echo only on the melody, bass dry and centred, shared room reverb, compressor and limiter on the master.
 - Drums are synthesized for now (kick, snare, cross-stick, hats, shaker).
-- City changes crossfade: the old song finishes the bar it has written while fading, and the new one starts on the next bar line.
+- City changes cut over quickly: the old song fades out in 0.35 s while the new one starts at once on its own first beat, so two songs never overlap for more than a moment.
 
 ## 5. Panel shows
 
