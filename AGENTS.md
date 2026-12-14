@@ -9,7 +9,7 @@
 ## Data and generated assets
 - `npm run bake:planet` rebuilds `public/planet/models/` from `assets/planet/`. Run it after changing planet source assets; preserve exact pixel values in the country index texture.
 - `npm run tag:cities` rewrites `public/planet/data/cities.json`, reads `assets/planet/textures/earth_albedo.png`, and calls Open-Meteo for elevation. Run only when regenerating city traits is intended; it needs network access.
-- `cd infra && npm run world:local` calls the real Open-Meteo APIs and writes `infra/.out/world.json`; it needs no AWS credentials. Coordinate `infra/lambda/world-data/world.ts` changes with the consumer and validator in `app/page.tsx`.
+- `cd infra && npm run world:local` calls the real Open-Meteo APIs (and TomTom traffic when `TOMTOM_API_KEY` is in git-ignored `infra/.env`) and writes `infra/.out/world.json`; it needs no AWS credentials. Each run spends TomTom free-tier tiles, so run it sparingly. Coordinate `infra/lambda/world-data/world.ts` changes with the consumer and validator in `app/page.tsx`.
 - Read the harness-local context index (`.opencode/context/agent-context.md` or `.claude/context/agent-context.md`) for implementation status and detailed design/evidence notes.
 - OpenCode specialists are in `.opencode/agents/`; reusable cross-tool task skills are in `.claude/skills/`.
 

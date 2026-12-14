@@ -42,9 +42,23 @@ yarn-error.log*
 next-env.d.ts
 /.amplify/
 
-#Credentials
-
 #Apple DS
 *.DS_Store
 *.gitignore.swp
+
+# editors
+.vscode/
+.idea/
+*.swp
+
+# personal agent files (shared team setup in .claude/ and .opencode/ stays tracked)
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/worktrees/
+.opencode/*.local.*
+# ui-ux-pro-max skill output (personal tool)
+/design-system/
+
+# logs
+*.log
 
