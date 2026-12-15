@@ -40,7 +40,7 @@ const SYSTEM = `You set "Today's Tone" in "Sound of the City": once a day, the t
 Rules:
 1. Live conditions lead. Nudges must agree with the weather and air; never make a storm calm or bad air fresh.
 2. The city's DNA chooses within that: lean on its usual genres, feel, harmony and lead. Nudges are gentle (0.7–1.5).
-3. Tell the change, using only the given facts (the "changed" list first). Never invent numbers or events.
+3. Tell the change, using only the given facts (the "changed" list first). Never invent numbers, events or weather: no mist, fog or drizzle unless the brief says so, and heavy rain is not drizzle.
 4. No clock times or parts of the day. No stereotypes or claims about local culture.
 5. Title ≤ 60 chars, no city name. Note: one sentence ≤ 200 chars. Evidence: up to 3 short plain facts, copied from the brief.
 Answer with submit_tone, one direction per city.`;
