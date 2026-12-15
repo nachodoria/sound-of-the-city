@@ -34,6 +34,9 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
   scene.add(pivot);
   const u = createUniforms();
   const tag = createNameTag(container);
+  // Today's Tone: a quieter tag that stays beside each featured city (the hover/selection tag wins on its city)
+  const featuredTags = [createNameTag(container), createNameTag(container)];
+  let featured: number[] = [];
 
   // ---- state
   const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
@@ -42,6 +45,7 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
   let markerGeo: THREE.BufferGeometry | null = null;
   let cities: City[] = [], cityPos = new Float32Array(0), cityState = new Float32Array(0);
   let offsetMin = 0, hoveredKey = "", hoverCity = -1, selCity = -1, pendingSelect: string | null | undefined;
+  let pendingFeatured: string[] = [];
   let spinScale = 1;
   const s0 = subsolarPoint(new Date());
   const cam: CameraState = { yaw: (s0.lon + 72) * DEG, pitch: -0.35, zoom: 0 }; // open on the terminator
@@ -89,6 +93,7 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
     pivot.add(pin.object);
 
     if (pendingSelect !== undefined) api.select(pendingSelect);
+    api.setFeatured(pendingFeatured);
     draw();
     whenIdle(loadDetail);
   });
@@ -247,6 +252,20 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
     u.uEye.value.set(0, 0, 1).applyMatrix3(m3.transpose()); // rotation only, so the inverse is the transpose
     view.render(scene, camera);
     placeTag();
+    placeFeatured();
+  }
+  function placeFeatured() {
+    const active = hoverCity >= 0 ? hoverCity : selCity;
+    featuredTags.forEach((ft, i) => {
+      const ci = featured[i];
+      if (ci === undefined || ci < 0 || !cities[ci] || ci === active) return ft.hide();
+      tmp.fromArray(cityPos, ci * 3).applyMatrix4(pivot.matrixWorld);
+      if (tmp.z < RIM) return ft.hide();
+      ft.setContent(`${ci}`, () => ({ name: cities[ci].name, meta: "Today's Tone", accent: "#ffd65c" }));
+      tmp.project(camera);
+      const { pxSize, renderW, renderH } = size;
+      ft.placeBeside((tmp.x + 1) / 2 * renderW * pxSize, (1 - tmp.y) / 2 * renderH * pxSize, 9 * pxSize * u.uScale.value);
+    });
   }
   function placeTag() {
     const ci = hoverCity >= 0 ? hoverCity : selCity;
@@ -284,6 +303,10 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
       if (ci !== selCity || cam.zoom < 0.98) flyTo(ci);
       opts.onSelect?.(pointAt(c.lat, c.lon, c) as PlanetPoint & { city: City });
     },
+    setFeatured: (ids) => {
+      pendingFeatured = ids;
+      featured = assets ? ids.slice(0, 2).map((id) => cities.findIndex((c) => c.id === id)) : [];
+    },
     focus: (lat, lon) => {
       flights.stop();
       cam.yaw = cam.yaw + wrapAngle(lon * DEG - cam.yaw); cam.pitch = -lat * DEG;
@@ -303,7 +326,7 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
         (Array.isArray(m.material) ? m.material : m.material ? [m.material] : []).forEach((x) => x.dispose());
       });
       if (assets) [assets.albedo, assets.night, assets.clouds, assets.countries].forEach((t) => t.dispose());
-      view.dispose(); tag.dispose();
+      view.dispose(); tag.dispose(); featuredTags.forEach((t) => t.dispose());
     },
   };
   return api;

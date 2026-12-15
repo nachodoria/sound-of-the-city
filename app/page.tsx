@@ -154,6 +154,7 @@ export default function Home() {
       <PixelPlanet
         className="h-full w-full"
         selectedCityId={selectedCityId}
+        featuredCityIds={tone?.cities.map((c) => c.cityId)}
         onHover={(point) => setHoveredCityId(point?.city?.id ?? null)}
         onSelect={(point) => setSelectedCityId(point.city.id)}
         onDeselect={() => setSelectedCityId(null)}
