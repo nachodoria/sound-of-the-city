@@ -20,7 +20,7 @@ type Current = Record<string, number | string | null | undefined>;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** GET JSON with a timeout, retrying rate limits, server errors and network failures. */
-async function getJson(url: string, attempts = 3): Promise<unknown> {
+export async function getJson(url: string, attempts = 3): Promise<unknown> {
   let last: unknown;
   for (let i = 0; i < attempts; i++) {
     if (i > 0) await sleep(1000 * 3 ** (i - 1)); // 1 s, then 3 s

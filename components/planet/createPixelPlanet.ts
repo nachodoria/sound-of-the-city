@@ -34,6 +34,8 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
   scene.add(pivot);
   const u = createUniforms();
   const tag = createNameTag(container);
+  // Today's Tone cities: their tag says so once clicked
+  let featured: number[] = [];
 
   // ---- state
   const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
@@ -42,6 +44,7 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
   let markerGeo: THREE.BufferGeometry | null = null;
   let cities: City[] = [], cityPos = new Float32Array(0), cityState = new Float32Array(0);
   let offsetMin = 0, hoveredKey = "", hoverCity = -1, selCity = -1, pendingSelect: string | null | undefined;
+  let pendingFeatured: string[] = [];
   let spinScale = 1;
   const s0 = subsolarPoint(new Date());
   const cam: CameraState = { yaw: (s0.lon + 72) * DEG, pitch: -0.35, zoom: 0 }; // open on the terminator
@@ -89,6 +92,7 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
     pivot.add(pin.object);
 
     if (pendingSelect !== undefined) api.select(pendingSelect);
+    api.setFeatured(pendingFeatured);
     draw();
     whenIdle(loadDetail);
   });
@@ -254,9 +258,10 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
     tmp.fromArray(cityPos, ci * 3).applyMatrix4(pivot.matrixWorld);
     if (tmp.z < RIM) return tag.hide();
     const c = cities[ci], d = now();
-    tag.setContent(`${ci}|${ci === selCity}|${ci === hoverCity}|${d.getUTCHours()}:${d.getUTCMinutes()}`, () => ({
+    const tone = ci === selCity && featured.includes(ci); // only once the city is clicked
+    tag.setContent(`${ci}|${ci === selCity}|${ci === hoverCity}|${tone}|${d.getUTCHours()}:${d.getUTCMinutes()}`, () => ({
       name: c.name,
-      meta: `${sunAltitude(d, c.lat, c.lon) > 0 ? "Day" : "Night"}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: c.tz })}`,
+      meta: `${tone ? "Today's Tone · " : ""}${sunAltitude(d, c.lat, c.lon) > 0 ? "Day" : "Night"}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: c.tz })}`,
       accent: ci === selCity && ci !== hoverCity ? "#ff6b4d" : "#ffd65c",
     }));
     tmp.project(camera);
@@ -283,6 +288,10 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
       if (!c) { if (selCity >= 0 || cam.zoom > 0) zoomOut(); return; }
       if (ci !== selCity || cam.zoom < 0.98) flyTo(ci);
       opts.onSelect?.(pointAt(c.lat, c.lon, c) as PlanetPoint & { city: City });
+    },
+    setFeatured: (ids) => {
+      pendingFeatured = ids;
+      featured = assets ? ids.slice(0, 2).map((id) => cities.findIndex((c) => c.id === id)) : [];
     },
     focus: (lat, lon) => {
       flights.stop();

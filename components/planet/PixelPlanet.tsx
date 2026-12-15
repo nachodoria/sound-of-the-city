@@ -16,13 +16,15 @@ type Props = {
   onDeselect?: () => void;
   /** Select a city from outside (search box, deep link); null clears it. The planet zooms in on it. */
   selectedCityId?: string | null;
+  /** Today's Tone cities (up to two): their tag says "Today's Tone" when selected. */
+  featuredCityIds?: string[];
   /** Minutes from now; 0 is live. */
   timeOffset?: number;
   className?: string;
 };
 
 /** Pixel-art Earth whose day and night sides follow the real sun. Fills its parent. */
-export function PixelPlanet({ assetBase, onHover, onSelect, onDeselect, selectedCityId, timeOffset = 0, className }: Props) {
+export function PixelPlanet({ assetBase, onHover, onSelect, onDeselect, selectedCityId, featuredCityIds, timeOffset = 0, className }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const planet = useRef<Planet | null>(null);
   const handlers = useRef({ onHover, onSelect, onDeselect });
@@ -51,6 +53,8 @@ export function PixelPlanet({ assetBase, onHover, onSelect, onDeselect, selected
 
   useEffect(() => { planet.current?.setTimeOffset(timeOffset); }, [timeOffset]);
   useEffect(() => { if (selectedCityId !== undefined) planet.current?.select(selectedCityId); }, [selectedCityId]);
+  const featuredKey = (featuredCityIds ?? []).join(",");
+  useEffect(() => { planet.current?.setFeatured(featuredKey ? featuredKey.split(",") : []); }, [featuredKey, state]);
 
   return (
     <div ref={host} className={className} aria-busy={state === "loading"} data-state={state}

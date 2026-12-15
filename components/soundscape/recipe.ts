@@ -3,6 +3,7 @@ import { GENRES, SAMPLES, type Band, type GenreId, type Hit } from "./bands";
 import { cityDna } from "./cityDna";
 import { localClock } from "./localClock";
 import { MOOD_BY_ID, pickMood, type Conditions } from "./moods";
+import type { Direction } from "./tone";
 import { sampleSong } from "./song";
 import { keyFor, SCALES, type MusicalKey, type Scale } from "./theory";
 import type { Feel, HarmonyStyle } from "./traditions";
@@ -81,9 +82,11 @@ export type SoundRecipe = {
   width: number;
   /** Seed of this hour's song (city + hour) */
   songSeed: number;
+  /** Today's Tone headline, note and facts, when this city is one of the day's two */
+  tone: { title: string; note: string; evidence: string[] } | null;
 };
 
-export type RecipeOverrides = { moodId?: string };
+export type RecipeOverrides = { moodId?: string; direction?: Direction | null };
 
 const clamp = (v: number, min = 0, max = 1) => Math.min(max, Math.max(min, v));
 const finite = (v: number | null | undefined, fallback = 0) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
@@ -192,6 +195,7 @@ export function createSoundRecipe(
     windy: wind > 0.35,
     storm,
     now,
+    direction: overrides.direction ?? null,
   });
   const band: Band = song.band;
   const genre = GENRES[song.genre];
@@ -263,5 +267,6 @@ export function createSoundRecipe(
     space: song.space,
     width: song.width,
     songSeed: song.seed,
+    tone: overrides.direction ? { title: overrides.direction.title, note: overrides.direction.note, evidence: overrides.direction.evidence } : null,
   };
 }

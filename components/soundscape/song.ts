@@ -9,6 +9,7 @@
 import { BANDS, GENRES, type Band, type GenreId, type Hit, type Instrument } from "./bands";
 import { hashText, type CityDna, type Range } from "./cityDna";
 import { rand } from "./composer";
+import type { Direction } from "./tone";
 import type { Scale } from "./theory";
 import type { Feel, HarmonyStyle, Weights } from "./traditions";
 
@@ -27,6 +28,8 @@ export type SongContext = {
   windy: boolean;
   storm: boolean;
   now: Date;
+  /** Today's Tone for this city (third, after live data and the city's DNA), if it is one of the day's two */
+  direction?: Direction | null;
 };
 
 export type Song = {
@@ -203,7 +206,9 @@ export function sampleSong(dna: CityDna, ctx: SongContext): Song {
 
   // Genre: the city's weights, leaned on by the weather family
   // Genre: the weather (API data) leads, the city's taste picks among the weather's genres
-  const genre = pick(apiFirst(GENRE_AFFINITY[ctx.family] ?? GENRE_AFFINITY.Sky, dna.genres), draw(1));
+  // Today's Tone comes last and is bounded (0.5–2), so it leans within what the weather allows
+  const dir = ctx.direction ?? null;
+  const genre = pick(times(apiFirst(GENRE_AFFINITY[ctx.family] ?? GENRE_AFFINITY.Sky, dna.genres), dir?.genres ?? {}, 1), draw(1));
   const g = GENRES[genre];
 
   // Mode: the weather decides minor or major feel; the city decides which mode; darkness leans it darker
@@ -214,7 +219,7 @@ export function sampleSong(dna: CityDna, ctx: SongContext): Song {
   const scale = Object.keys(modeWeights).length ? pick(modeWeights, draw(2)) : ctx.minor ? g.modes.minor : g.modes.major;
 
   // Feel and swing
-  const feel = pick(times(dna.feel, FEEL_FIT[genre], 0.15), draw(3));
+  const feel = pick(times(times(dna.feel, FEEL_FIT[genre], 0.15), dir?.feel ?? {}, 1), draw(3));
   const depth = within(dna.swingDepth, draw(4));
   const swing = feel === "straight" ? 0 : feel === "triple" ? 0.67 : feel === "swing" ? clamp(0.5 + 0.12 * depth, 0.45, 0.64) : clamp(0.14 + 0.16 * depth, 0.08, 0.34);
   const swingUnit = feel === "lilt" ? "16n" : "8n";
@@ -222,7 +227,7 @@ export function sampleSong(dna: CityDna, ctx: SongContext): Song {
   // Tempo: the genre's range; position from live bustle and the city's own pace; rain slows it a little
   const pace = within(dna.pace, draw(5));
   // Live traffic (or the hour's usual bustle) leads; the city's pace only nudges it
-  const position = clamp(ctx.busy * 0.75 + pace * 0.25 - ctx.wetness * 0.15);
+  const position = clamp(ctx.busy * 0.75 + pace * 0.25 - ctx.wetness * 0.15 + (dir?.energy ?? 0));
   const tempo = Math.round(g.tempo[0] + (g.tempo[1] - g.tempo[0]) * position);
 
   // Band: the city's instrument pools, nudged by the genre's usual band and by the hour
@@ -237,7 +242,7 @@ export function sampleSong(dna: CityDna, ctx: SongContext): Song {
   const leadPool = apiFirst({ piano: 1, flute: 1, saxophone: 1, cello: 1, guitarElectric: 1, harp: 1, ...nightTilt, ...familyTilt(ctx.family, "lead") }, dna.lead, 1);
   // A different voice on top: the melody never doubles the chord or bass instrument (unless nothing else is left)
   const others = Object.fromEntries(Object.entries(leadPool).filter(([k]) => k !== chords && k !== bass)) as typeof leadPool;
-  const lead = pick(Object.keys(others).length ? others : leadPool, draw(8));
+  const lead = pick(times(Object.keys(others).length ? others : leadPool, dir?.lead ?? {}, 1), draw(8));
   const drive = ctx.storm && chords === "guitarElectric";
   const band: Band = {
     genre,
@@ -251,13 +256,14 @@ export function sampleSong(dna: CityDna, ctx: SongContext): Song {
 
   // Harmony: a Markov walk over the city's harmonic habits; rain and night lean on the darker, static ones
   const harmonyWeights = times(dna.harmony, { descending: 1 + ctx.darkness * 0.6, modal: 1 + ctx.darkness * 0.4, functional: 1.2 - ctx.darkness * 0.3, royalRoad: 1.2 - ctx.darkness * 0.3, plagal: 1 }, 1);
-  const harmony = pick(harmonyWeights, draw(9));
-  const chordsInOrder = progression(harmonyWeights, harmony, seed);
+  const directedHarmony = times(harmonyWeights, dir?.harmony ?? {}, 1);
+  const harmony = pick(directedHarmony, draw(9));
+  const chordsInOrder = progression(directedHarmony, harmony, seed);
 
   const { phrase, contour, variant } = phraseFromMotif(dna, genre, seed);
 
   // Arrangement density: night thins the band, a busy evening thickens it
-  const density = clamp(within(dna.density, draw(10)) * (ctx.night ? 0.75 : 1) * (1 + Math.max(0, ctx.busy - 0.6) * 0.5) * (1 - ctx.wetness * 0.1), 0.35, 1.35);
+  const density = clamp(within(dna.density, draw(10)) * (ctx.night ? 0.75 : 1) * (1 + Math.max(0, ctx.busy - 0.6) * 0.5) * (1 - ctx.wetness * 0.1) * (dir?.density ?? 1), 0.35, 1.35);
 
   return {
     seed,
@@ -279,7 +285,7 @@ export function sampleSong(dna: CityDna, ctx: SongContext): Song {
       sea: within(dna.textures.sea, draw(12)) * (ctx.windy ? 1.25 : 1),
       hum: within(dna.textures.hum, draw(13)) * (0.4 + ctx.busy * 0.8) * (ctx.night ? 0.6 : 1),
     },
-    space: clamp(within(dna.space, draw(14)) + ctx.wetness * 0.25 + (ctx.night ? 0.08 : 0)),
+    space: clamp(within(dna.space, draw(14)) + ctx.wetness * 0.25 + (ctx.night ? 0.08 : 0) + (dir?.space ?? 0)),
     brightness: within(dna.brightness, draw(15)),
     width: within(dna.width, draw(16)),
     grit: within(dna.grit, draw(17)),

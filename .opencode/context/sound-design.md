@@ -87,9 +87,14 @@ Form: 2 bars of chords → 2 bars adding bass and light percussion → 8-bar sec
 - Another city: a quick 0.35 s cut, so two cities never overlap.
 - City textures: sea (slow pink-noise swells) on the coast, low city hum scaled by density and traffic; chords panned left and melody right by the DNA's width; reverb decay from the DNA's space.
 
+## 4b. Today's Tone (once a day, Bedrock)
+
+Once a day a Bedrock agent (`infra/lambda/daily-tone/`) sets "Today's Tone" for the two cities whose weather changed the most in 24 hours, written to `tone.json` next to `world.json`. For those two cities it is layered last: live data, then City DNA, then the Tone's gentle nudges (genre, feel, harmony and lead weights ×0.5–2, energy ±0.2, density ×0.8–1.2, space ±0.15), all clamped again in `components/soundscape/tone.ts`. Its title is part of the engine signature, so when the Tone arrives it evolves the song rather than cutting it. Every other city, and any city when the file is missing or older than 36 hours, plays exactly as before.
+
 ## 5. Panel shows
 
 - Mood name, genre, BPM and Camelot key
 - Band badge and live weather
 - Meters: Traffic, Energy, Brightness, Grit, Wetness
+- "Today's Tone": a title, one line of notes and up to three facts, for the day's two cities
 - "Why it sounds like this": one line per data source, the instruments playing, the city's DNA traits and this hour's feel / harmony / motif variant
