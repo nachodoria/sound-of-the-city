@@ -165,26 +165,6 @@ export default function Home() {
         <div className={`max-w-[22rem] ${selectedCity ? "hidden lg:block" : ""}`}>
           <p className="font-pixel text-lead text-text lg:text-title">Sound of the City</p>
           <p className="mt-1 text-small text-balance text-muted">Every city plays live music made from its weather, air and traffic.</p>
-          {tone && (
-            <section aria-labelledby="todays-tone" className="pointer-events-auto mt-4">
-              <h2 id="todays-tone" className="text-small text-muted">Today&apos;s Tone: the two cities that changed most</h2>
-              <ul className="mt-2 flex flex-wrap gap-2">
-                {tone.cities.map((c) => (
-                  <li key={c.cityId}>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedCityId(c.cityId)}
-                      aria-pressed={selectedCityId === c.cityId}
-                      className="focus-ring flex min-h-11 flex-col items-start rounded-control border border-line bg-surface/90 px-3 py-1.5 text-left transition-colors duration-(--duration-fast) hover:bg-raised aria-pressed:border-accent"
-                    >
-                      <span className="text-small font-semibold text-text">{cityById.get(c.cityId)?.name}</span>
-                      {c.why && <span className="text-small text-muted">{c.why}</span>}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
         </div>
         <CitySearch
           className="pointer-events-auto lg:w-[22rem]"

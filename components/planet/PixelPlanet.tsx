@@ -16,7 +16,7 @@ type Props = {
   onDeselect?: () => void;
   /** Select a city from outside (search box, deep link); null clears it. The planet zooms in on it. */
   selectedCityId?: string | null;
-  /** Today's Tone cities (up to two): their tag says "Today's Tone" when hovered or selected. */
+  /** Today's Tone cities (up to two): their tag says "Today's Tone" when selected. */
   featuredCityIds?: string[];
   /** Minutes from now; 0 is live. */
   timeOffset?: number;

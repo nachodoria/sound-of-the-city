@@ -34,7 +34,7 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
   scene.add(pivot);
   const u = createUniforms();
   const tag = createNameTag(container);
-  // Today's Tone cities: their hover/selection tag says so
+  // Today's Tone cities: their tag says so once clicked
   let featured: number[] = [];
 
   // ---- state
@@ -258,7 +258,7 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
     tmp.fromArray(cityPos, ci * 3).applyMatrix4(pivot.matrixWorld);
     if (tmp.z < RIM) return tag.hide();
     const c = cities[ci], d = now();
-    const tone = featured.includes(ci);
+    const tone = ci === selCity && featured.includes(ci); // only once the city is clicked
     tag.setContent(`${ci}|${ci === selCity}|${ci === hoverCity}|${tone}|${d.getUTCHours()}:${d.getUTCMinutes()}`, () => ({
       name: c.name,
       meta: `${tone ? "Today's Tone · " : ""}${sunAltitude(d, c.lat, c.lon) > 0 ? "Day" : "Night"}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: c.tz })}`,
