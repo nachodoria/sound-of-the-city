@@ -63,9 +63,37 @@ aws lambda invoke --function-name <FunctionName> /dev/stdout
 aws s3 cp s3://<BucketName>/world.json - | head -c 600
 ```
 
+## Today's Tone (Bedrock, once a day)
+
+A second Lambda, `DailyTone`, runs once a day at 12:10 UTC, just after the hourly run. It has no URL: only the schedule can start it, and the schedule never retries.
+
+```
+EventBridge Scheduler (cron, 12:10 UTC daily, no retries)
+  └─> Lambda DailyTone (Node 24, arm64)
+        ├─> S3 world.json + yesterday's tone.json
+        ├─> Open-Meteo past 48 h for every place      (rank.ts: who changed most, in plain code)
+        ├─> Bedrock Converse, Nova 2 Lite              (one request for the top two cities)
+        └─> S3  s3://<bucket>/tone.json                (served by the same CloudFront, output ToneUrl)
+```
+
+1. Every city gets a score from its last 48 hours: the sky changed (clear → rain), first rain or snow, storms, a big temperature swing since this time yesterday, a jump in wind, unhealthy air. The facts behind the score are written in code, so the model only puts them into words.
+2. The top two are picked, skipping yesterday's cities and never two from the same country.
+3. One Converse request gets both briefs (live conditions, City DNA from `lambda/daily-tone/city-dna.json`, the facts) and must answer through the `submit_tone` tool. Each answer is checked and clamped (`direction.ts`); a rejected one gets one more turn, so a run is at most two requests.
+4. `tone.json` holds a title, one line of notes, up to three facts and gentle nudges to the song for each city. The app features the two cities under its title, shows the note in the panel and applies the nudges after live data and City DNA. If the file is missing or more than 36 hours old, the app shows no Tone. If a run fails, yesterday's file stays.
+
+Try it on this machine:
+
+```bash
+npm run tone:local -- --dry                                                 # rank and pick only: no Bedrock, no AWS
+AWS_PROFILE=sound-of-the-city AWS_REGION=us-east-1 npm run tone:local      # one real request, writes .out/tone.json
+```
+
+To see a local file in the app, copy `.out/tone.json` to the app's `public/tone.json` and set `NEXT_PUBLIC_TONE_URL=/tone.json` in `.env.local`. To run the deployed job right away: `aws lambda invoke --function-name <ToneFunctionName> /dev/stdout`. After changing `components/soundscape/cityDna.ts`, regenerate the agent's copy from the repo root with `node scripts/sound/export-city-dna.mjs`.
+
 ## Limits and cost
 
 - **Open-Meteo:** free, with no key, for non-commercial use only. It allows under 10,000 calls a day, 5,000 an hour and 600 a minute, and each place counts as a call. One run is 164 × 2 = 328 calls, so hourly runs come to about 7,900 a day. Don't schedule it more often than hourly.
 - **TomTom:** free up to 200,000 traffic flow tiles a month, no credit card. One tile per place per run is 164 × 24 × 31 ≈ 122,000 a month, plus a few for retries and local runs. Over the limit, TomTom answers 429; the run still writes weather and air, and places keep their last traffic value.
 - **SSM Parameter Store:** a standard SecureString with the default `aws/ssm` key is free.
 - **AWS:** 720 runs a month. That is well inside the Lambda, EventBridge Scheduler and S3 free tiers, so expect about $0 a month.
+- **Today's Tone:** at most two Bedrock requests a day, about 3,000 input and 400 output tokens, roughly $0.002 a day at Nova 2 Lite on-demand prices (an estimate), so about $0.06 a month. Its Open-Meteo history adds 164 calls a day, keeping the total under the 10,000 limit.
