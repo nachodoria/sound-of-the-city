@@ -34,8 +34,7 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
   scene.add(pivot);
   const u = createUniforms();
   const tag = createNameTag(container);
-  // Today's Tone: a quieter tag that stays beside each featured city (the hover/selection tag wins on its city)
-  const featuredTags = [createNameTag(container), createNameTag(container)];
+  // Today's Tone cities: their hover/selection tag says so
   let featured: number[] = [];
 
   // ---- state
@@ -252,20 +251,6 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
     u.uEye.value.set(0, 0, 1).applyMatrix3(m3.transpose()); // rotation only, so the inverse is the transpose
     view.render(scene, camera);
     placeTag();
-    placeFeatured();
-  }
-  function placeFeatured() {
-    const active = hoverCity >= 0 ? hoverCity : selCity;
-    featuredTags.forEach((ft, i) => {
-      const ci = featured[i];
-      if (ci === undefined || ci < 0 || !cities[ci] || ci === active) return ft.hide();
-      tmp.fromArray(cityPos, ci * 3).applyMatrix4(pivot.matrixWorld);
-      if (tmp.z < RIM) return ft.hide();
-      ft.setContent(`${ci}`, () => ({ name: cities[ci].name, meta: "Today's Tone", accent: "#ffd65c" }));
-      tmp.project(camera);
-      const { pxSize, renderW, renderH } = size;
-      ft.placeBeside((tmp.x + 1) / 2 * renderW * pxSize, (1 - tmp.y) / 2 * renderH * pxSize, 9 * pxSize * u.uScale.value);
-    });
   }
   function placeTag() {
     const ci = hoverCity >= 0 ? hoverCity : selCity;
@@ -273,9 +258,10 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
     tmp.fromArray(cityPos, ci * 3).applyMatrix4(pivot.matrixWorld);
     if (tmp.z < RIM) return tag.hide();
     const c = cities[ci], d = now();
-    tag.setContent(`${ci}|${ci === selCity}|${ci === hoverCity}|${d.getUTCHours()}:${d.getUTCMinutes()}`, () => ({
+    const tone = featured.includes(ci);
+    tag.setContent(`${ci}|${ci === selCity}|${ci === hoverCity}|${tone}|${d.getUTCHours()}:${d.getUTCMinutes()}`, () => ({
       name: c.name,
-      meta: `${sunAltitude(d, c.lat, c.lon) > 0 ? "Day" : "Night"}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: c.tz })}`,
+      meta: `${tone ? "Today's Tone · " : ""}${sunAltitude(d, c.lat, c.lon) > 0 ? "Day" : "Night"}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: c.tz })}`,
       accent: ci === selCity && ci !== hoverCity ? "#ff6b4d" : "#ffd65c",
     }));
     tmp.project(camera);
@@ -326,7 +312,7 @@ export function createPixelPlanet(container: HTMLElement, opts: PixelPlanetOptio
         (Array.isArray(m.material) ? m.material : m.material ? [m.material] : []).forEach((x) => x.dispose());
       });
       if (assets) [assets.albedo, assets.night, assets.clouds, assets.countries].forEach((t) => t.dispose());
-      view.dispose(); tag.dispose(); featuredTags.forEach((t) => t.dispose());
+      view.dispose(); tag.dispose();
     },
   };
   return api;

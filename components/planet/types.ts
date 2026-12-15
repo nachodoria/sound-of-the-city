@@ -75,7 +75,7 @@ export type PixelPlanet = {
   getDate: () => Date;
   /** Select a city by id and zoom in on it; null clears the selection and zooms back out. */
   select: (cityId: string | null) => void;
-  /** Keep a small "Today's Tone" tag beside these cities (up to two) while they face the viewer. */
+  /** Mark these cities (up to two) as Today's Tone: their hover/selection tag says so. */
   setFeatured: (cityIds: string[]) => void;
   /** Turn the planet so a place faces the viewer. */
   focus: (lat: number, lon: number) => void;
