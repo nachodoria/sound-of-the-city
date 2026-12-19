@@ -1,5 +1,5 @@
 ---
-description: Review any pending changes, summarize the changes, and push to remote branch. 
+description: Review any pending changes, summarize the changes for individual files, and push to remote branch. 
 mode: subagent
 permissions:
     - action: edit

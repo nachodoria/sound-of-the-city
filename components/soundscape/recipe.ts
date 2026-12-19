@@ -38,6 +38,24 @@ export type TrafficSound = {
   stopGo: number;
 };
 
+/** Audio layers that can be highlighted and muted independently in the sound engine. */
+export type MixLayerId = "chords" | "bass" | "lead" | "drums" | "rain" | "wind" | "sea" | "hum";
+
+/** Mix meters shown under "Shape of the mix". */
+export type MixMeterId = "traffic" | "energy" | "brightness" | "grit" | "wetness";
+
+/** Structured explanation entry linking one live reading or city trait to the sound it shapes. */
+export type RecipeFactor = {
+  id: "mood" | "dna" | "hour" | "traffic" | "stopGo" | "air" | "rain" | "wind" | "light" | "sea" | "hum";
+  category: "live" | "city";
+  label: string;
+  input: string;
+  effect: string;
+  detail: string;
+  parts: MixLayerId[];
+  meters: MixMeterId[];
+};
+
 export type SoundRecipe = {
   cityId: string;
   hasWeather: boolean;
@@ -64,6 +82,8 @@ export type SoundRecipe = {
   localTime: string;
   /** "Why it sounds like this", one line per data source */
   reasons: string[];
+  /** Structured entries backing the interactive "Why it sounds like this" explorer */
+  factors: RecipeFactor[];
   layers: string[];
   /** This hour's draw from the city's DNA */
   genre: GenreId;
@@ -211,9 +231,18 @@ export function createSoundRecipe(
   const progression = song.progression;
 
   const airNote = usAqi === null ? "" : mood.family === "Air" ? `, ${gritLabel(usAqi)}` : "";
+  const feelLabel = song.feel === "triple" ? "a lilt in threes" : song.feel === "swing" ? "swung" : song.feel === "lilt" ? "lightly swung" : "straight";
+  const lightLabel = daylight > 0.5 ? "daylight" : daylight > 0 ? "twilight" : "dark";
+  const toneLabel = brightness > 0.6 ? "bright" : brightness > 0.35 ? "mellow" : "dark";
+  const hasRainLayer = rain > 0 || mood.family === "Rain";
+  const hasRainReason = rain > 0 || conditions.precipitationMm > 0.2;
+  const hasWindLayer = wind > 0.2;
+  const hasSeaLayer = song.textures.sea > 0.05;
+  const hasHumLayer = song.textures.hum > 0.05;
+
   const reasons = [`${mood.because(conditions)} → ${mood.name}${airNote} → ${genre.label} on ${band.label}`];
   reasons.push(`${city.name}'s sound: ${dna.traits.join("; ")}`);
-  reasons.push(`This hour: ${song.feel === "triple" ? "a lilt in threes" : song.feel === "swing" ? "swung" : song.feel === "lilt" ? "lightly swung" : "straight"} feel, ${HARMONY_LABEL[song.harmony]}, the hook as a ${song.motifVariant}`);
+  reasons.push(`This hour: ${feelLabel} feel, ${HARMONY_LABEL[song.harmony]}, the hook as a ${song.motifVariant}`);
   reasons.push(
     traffic
       ? `Traffic ${Math.round(traffic.congestion * 100)}% congested, cars at ${Math.round(traffic.speedRatio * 100)}% of normal speed → ${tempo} BPM (${genre.label} runs ${slow}–${fast})`
@@ -221,9 +250,137 @@ export function createSoundRecipe(
   );
   if (traffic && traffic.stopGo >= 0.12) reasons.push(`Stop-and-go on ${Math.round(traffic.stopGo * 100)}% of roads → the band stops dead on beat 4 now and then`);
   if (usAqi !== null && mood.family !== "Air") reasons.push(`Air quality ${usAqi} → ${gritLabel(usAqi)}`);
-  if (rain > 0 || conditions.precipitationMm > 0.2) reasons.push(`${conditions.precipitationMm.toFixed(1)} mm of rain → rain on the mix`);
+  if (hasRainReason) reasons.push(`${conditions.precipitationMm.toFixed(1)} mm of rain → rain on the mix`);
   if (conditions.windKmh >= 20) reasons.push(`Wind ${Math.round(conditions.windKmh)} km/h → wind and filter sweeps`);
-  reasons.push(`${localTime} local, ${daylight > 0.5 ? "daylight" : daylight > 0 ? "twilight" : "dark"} → ${brightness > 0.6 ? "bright" : brightness > 0.35 ? "mellow" : "dark"} tone`);
+  reasons.push(`${localTime} local, ${lightLabel} → ${toneLabel} tone`);
+
+  const coreParts: MixLayerId[] = genre.drums ? ["chords", "bass", "lead", "drums"] : ["chords", "bass", "lead"];
+  const factors: RecipeFactor[] = [
+    {
+      id: "mood",
+      category: "live",
+      label: "Mood",
+      input: mood.because(conditions),
+      effect: `${mood.name} · ${genre.label}`,
+      detail: `Weather picks the "${mood.name}" mood${airNote}, which leans the mix toward ${genre.label} on ${band.label}.`,
+      parts: coreParts,
+      meters: ["energy", "wetness"],
+    },
+    {
+      id: "dna",
+      category: "city",
+      label: `${city.name} DNA`,
+      input: dna.traits.length > 0 ? dna.traits[0] : `${city.country} profile`,
+      effect: `Key of ${key.name}`,
+      detail: `Fixed from ${city.name}'s location, density, coast and name: ${dna.traits.join("; ")}.`,
+      parts: [...coreParts, ...(hasSeaLayer ? (["sea"] as MixLayerId[]) : []), ...(hasHumLayer ? (["hum"] as MixLayerId[]) : [])],
+      meters: ["brightness", "grit"],
+    },
+    {
+      id: "hour",
+      category: "city",
+      label: "This hour",
+      input: `${localTime} song seed`,
+      effect: `${feelLabel} feel`,
+      detail: `Every hour samples a fresh arrangement from ${city.name}'s DNA: ${feelLabel} feel, ${HARMONY_LABEL[song.harmony]}, with the hook as a ${song.motifVariant}.`,
+      parts: coreParts,
+      meters: ["energy"],
+    },
+    {
+      id: "traffic",
+      category: "live",
+      label: "Traffic",
+      input: traffic ? `${Math.round(traffic.congestion * 100)}% congested` : "No live data",
+      effect: `${tempo} BPM`,
+      detail: traffic
+        ? `Cars are moving at ${Math.round(traffic.speedRatio * 100)}% of normal speed, setting the tempo inside ${genre.label}'s ${slow}–${fast} BPM range.`
+        : `Without live road data, the local time of day stands in to place the tempo inside ${genre.label}'s ${slow}–${fast} BPM range.`,
+      parts: genre.drums ? ["drums", "bass", "chords", "lead"] : ["bass", "chords", "lead"],
+      meters: traffic ? ["traffic", "energy"] : ["energy"],
+    },
+  ];
+  if (traffic && traffic.stopGo >= 0.12) {
+    factors.push({
+      id: "stopGo",
+      category: "live",
+      label: "Stop-and-go",
+      input: `${Math.round(traffic.stopGo * 100)}% heavy / jammed`,
+      effect: "Breaks on beat 4",
+      detail: "Heavy congestion adds sudden stop-and-go breaks where the whole band drops out on beat 4.",
+      parts: coreParts,
+      meters: ["traffic", "energy"],
+    });
+  }
+  if (usAqi !== null) {
+    factors.push({
+      id: "air",
+      category: "live",
+      label: "Air quality",
+      input: `AQI ${Math.round(usAqi)}`,
+      effect: gritLabel(usAqi),
+      detail: "Higher AQI adds gentle tape saturation and slightly dulls the upper tone on chords and melody.",
+      parts: ["chords", "lead"],
+      meters: ["grit", "brightness"],
+    });
+  }
+  if (hasRainReason || hasRainLayer) {
+    factors.push({
+      id: "rain",
+      category: "live",
+      label: "Rain",
+      input: `${conditions.precipitationMm.toFixed(1)} mm/h`,
+      effect: hasRainLayer ? "Rain texture & echo" : "Wetter echo",
+      detail: "Precipitation layers filtered rain underneath the music and lengthens the echo on the melody.",
+      parts: hasRainLayer ? ["rain", "lead"] : ["lead"],
+      meters: ["wetness"],
+    });
+  }
+  if (conditions.windKmh >= 20 || hasWindLayer) {
+    factors.push({
+      id: "wind",
+      category: "live",
+      label: "Wind",
+      input: `${Math.round(conditions.windKmh)} km/h`,
+      effect: hasWindLayer ? "Wind sweeps" : "Extra movement",
+      detail: "Stronger wind adds sweeping filtered noise beneath the band and raises overall energy.",
+      parts: hasWindLayer ? ["wind"] : coreParts,
+      meters: ["energy"],
+    });
+  }
+  factors.push({
+    id: "light",
+    category: "live",
+    label: "Light",
+    input: `${localTime}, ${lightLabel}`,
+    effect: `${toneLabel} tone`,
+    detail: "Sun height, cloud cover and fog shape the low-pass filter on chords and melody, brightening clear days and softening nights.",
+    parts: ["chords", "lead"],
+    meters: ["brightness"],
+  });
+  if (hasSeaLayer) {
+    factors.push({
+      id: "sea",
+      category: "city",
+      label: "Coast",
+      input: "Coastal city",
+      effect: "Sea texture",
+      detail: "Coastal cities layer slow, rolling pink-noise swells underneath the band.",
+      parts: ["sea"],
+      meters: ["wetness"],
+    });
+  }
+  if (hasHumLayer) {
+    factors.push({
+      id: "hum",
+      category: "city",
+      label: "City density",
+      input: "Dense urban area",
+      effect: "City hum",
+      detail: "Denser cities carry a quiet, low ambient hum beneath the instruments.",
+      parts: ["hum"],
+      meters: ["energy"],
+    });
+  }
 
   const layers = [SAMPLES[band.chords].label, SAMPLES[band.bass].label, SAMPLES[band.lead].label];
   if (genre.drums) layers.push("drums");
@@ -253,6 +410,7 @@ export function createSoundRecipe(
     seed,
     localTime,
     reasons,
+    factors,
     layers: [...new Set(layers)],
     genre: song.genre,
     feel: song.feel,

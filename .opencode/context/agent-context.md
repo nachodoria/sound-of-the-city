@@ -12,5 +12,6 @@ Detailed context files are mirrored beside this index so OpenCode can retrieve t
 
 - `system-design.md`: earlier system design. Its transit and Bedrock flow is not implemented; traffic is implemented differently (TomTom raster flow tiles, see `infra/README.md`). Use source and `infra/README.md` for current behavior.
 - `sound-design.md`: the implemented sound engine (live data → mood → band and genre → written parts).
+- `city-sound-dna.md`: Bedrock knowledge-base source guidance for preserving distinct city identities; not connected to the current runtime.
 - `agent-toolkit-evidence.md`: historical installation/usage record, not a setup prerequisite. `aws-amplify-proof.png` is the available evidence image.
 - `infra/README.md`: operational guide for running and deploying the data job.
