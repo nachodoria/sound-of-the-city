@@ -6,6 +6,7 @@ import { getSoundEngine, recipeSignature } from "@/components/soundscape/engine"
 import { GENRES, SAMPLES, type Instrument } from "@/components/soundscape/bands";
 import { createSoundRecipe, type AirInput, type TrafficInput, type WeatherInput } from "@/components/soundscape/recipe";
 import type { ToneCity } from "@/components/soundscape/tone";
+import { WhyItSounds } from "@/components/WhyItSounds";
 
 type Weather = WeatherInput & { time: string };
 
@@ -19,8 +20,6 @@ type Props = {
   /** Today's Tone for this city, when it is one of the day's two */
   tone?: ToneCity | null;
 };
-
-type MeterProps = { label: string; value: number };
 
 type MixPart = { instrument: Instrument; label: string; roles: string[] };
 
@@ -62,19 +61,6 @@ function useMinuteClock(): Date {
     return () => window.clearInterval(id);
   }, []);
   return now;
-}
-
-function Meter({ label, value }: MeterProps) {
-  const percent = Math.round(Math.min(1, Math.max(0, value)) * 100);
-  return (
-    <div className="grid grid-cols-[6.5rem_1fr_2.5rem] items-center gap-3" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
-      <span className="text-small text-muted">{label}</span>
-      <span className="h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden="true">
-        <span className="block h-full rounded-full bg-text/80" style={{ width: `${percent}%` }} />
-      </span>
-      <span className="text-right text-small tabular-nums text-muted">{percent}</span>
-    </div>
-  );
 }
 
 /** One live reading: a big number and what it means. Missing data says so plainly instead of showing a dash. */
@@ -297,47 +283,7 @@ export function SoundscapePanel({ city, weather, air, traffic, generatedAt, data
             {dataMessage ?? "The music changes as these readings change."}
           </p>
 
-          <details className="disclosure group mt-4 border-t border-line">
-            <summary className="focus-ring -mx-2 flex min-h-12 items-center justify-between gap-3 rounded-control px-2 text-small font-semibold transition-colors duration-(--duration-fast) hover:bg-raised">
-              Why it sounds like this
-              <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4 transition-transform duration-(--duration-base) group-open:rotate-180" fill="none">
-                <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="2" />
-              </svg>
-            </summary>
-            <div className="space-y-5 pb-1 pt-2">
-              <ul className="space-y-2 text-small">
-                {recipe.reasons.map((reason) => <li key={reason} className="max-w-[60ch]">{reason}</li>)}
-              </ul>
-              <div>
-                <h2 className="text-small font-semibold">In the band</h2>
-                <ul className="mt-2 space-y-1" aria-label="Instruments and parts in this city's mix">
-                  {mixParts.map((part) => (
-                    <li key={part.instrument} className="flex justify-between gap-3 text-small">
-                      <span className="capitalize">{part.label}</span>
-                      <span className="text-muted">{part.roles.join(", ")}</span>
-                    </li>
-                  ))}
-                  {GENRES[recipe.band.genre].drums && (
-                    <li className="flex justify-between gap-3 text-small"><span>Drums</span><span className="text-muted">Rhythm</span></li>
-                  )}
-                  {textures.map((texture) => (
-                    <li key={texture} className="flex justify-between gap-3 text-small">
-                      <span className="capitalize">{texture}</span>
-                      <span className="text-muted">Weather texture</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div className="space-y-2">
-                <h2 className="text-small font-semibold">Shape of the mix</h2>
-                {recipe.traffic && <Meter label="Traffic" value={recipe.traffic.congestion} />}
-                <Meter label="Energy" value={recipe.energy} />
-                <Meter label="Brightness" value={recipe.brightness} />
-                <Meter label="Grit" value={recipe.grit} />
-                <Meter label="Wetness" value={recipe.wetness} />
-              </div>
-            </div>
-          </details>
+          <WhyItSounds recipe={recipe} />
 
           {(observedAge || updatedAge) && (
             <p className="mt-3 text-caption text-muted">

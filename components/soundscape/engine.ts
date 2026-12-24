@@ -1,7 +1,7 @@
 import type * as ToneLib from "tone";
 import { bandInstruments, SAMPLES, sampleFile, type DrumVoice, type Instrument } from "./bands";
 import { Composer, type NoteEvent } from "./composer";
-import type { SoundRecipe } from "./recipe";
+import type { MixLayerId, SoundRecipe } from "./recipe";
 
 type Tone = typeof ToneLib;
 type Disposable = { dispose(): unknown };
@@ -98,15 +98,27 @@ class Scene {
   private players: Record<"chords" | "bass" | "lead", ToneLib.Sampler>;
   private drums: Record<DrumVoice, DrumPlayer>;
   private tone: ToneLib.Filter;
+  private layerGates = new Map<MixLayerId, ToneLib.Gain>();
 
   get cityId() {
     return this.r.cityId;
   }
 
-  constructor(private readonly T: Tone, private readonly r: SoundRecipe, samples: Map<Instrument, Record<string, ToneLib.ToneAudioBuffer>>, destination: ToneLib.InputNode) {
+  constructor(
+    private readonly T: Tone,
+    private readonly r: SoundRecipe,
+    samples: Map<Instrument, Record<string, ToneLib.ToneAudioBuffer>>,
+    destination: ToneLib.InputNode,
+    mutedLayers: ReadonlySet<MixLayerId> = new Set(),
+  ) {
     const n = <N extends Disposable>(node: N): N => {
       this.nodes.push(node);
       return node;
+    };
+    const gate = (id: MixLayerId) => {
+      const g = n(new T.Gain(mutedLayers.has(id) ? 0 : 1));
+      this.layerGates.set(id, g);
+      return g;
     };
     const band = r.band;
     this.composer = new Composer(r);
@@ -136,42 +148,47 @@ class Scene {
     };
 
     const chords = sampler(band.chords);
-    if (band.drive) chords.chain(n(new T.Distortion({ distortion: 0.6, wet: 0.8 })), n(new T.Filter(3500, "lowpass")), left, music);
-    else chords.chain(left, music);
+    const chordsGate = gate("chords");
+    if (band.drive) chords.chain(n(new T.Distortion({ distortion: 0.6, wet: 0.8 })), n(new T.Filter(3500, "lowpass")), chordsGate, left, music);
+    else chords.chain(chordsGate, left, music);
 
     // Melody: a little echo on top, timed to the beat (dotted 8th).
     const lead = sampler(band.lead);
-    lead.chain(right, music);
+    const leadGate = gate("lead");
+    lead.chain(leadGate, right, music);
     const echo = n(new T.FeedbackDelay({ delayTime: (60 / r.tempo) * 0.75, feedback: 0.22, wet: 1 }));
-    lead.chain(n(new T.Gain(0.12 + r.wetness * 0.08)), echo, this.tone);
+    leadGate.chain(n(new T.Gain(0.12 + r.wetness * 0.08)), echo, this.tone);
 
     // Bass stays dry and centred: no echo, almost no room, so the low end is tight.
     const bass = sampler(band.bass);
-    bass.chain(n(new T.Filter(band.bass === "cello" ? 6000 : 2200, "lowpass")), this.output);
-    bass.connect(send(band.bass === "cello" ? 0.25 : 0.04));
+    const bassGate = gate("bass");
+    bass.chain(n(new T.Filter(band.bass === "cello" ? 6000 : 2200, "lowpass")), bassGate, this.output);
+    bassGate.connect(send(band.bass === "cello" ? 0.25 : 0.04));
 
     this.players = { chords, bass, lead };
-    const drumBus = n(new T.Gain(0.85 + r.energy * 0.15)).connect(this.output);
-    drumBus.connect(send(0.06));
+    const drumsGate = gate("drums");
+    const drumBus = n(new T.Gain(0.85 + r.energy * 0.15)).connect(drumsGate);
+    drumsGate.connect(this.output);
+    drumsGate.connect(send(0.06));
     this.drums = buildDrums(T, n, drumBus);
 
     // Weather textures from the live readings: rain and wind, quiet under the music.
     if (r.rain > 0 || r.mood.family === "Rain") {
       const rain = n(new T.Noise("pink").start());
-      rain.chain(n(new T.Filter(5000, "lowpass")), n(new T.Filter(400, "highpass")), n(new T.Gain(0.012 + r.rain * 0.05)), this.output);
+      rain.chain(n(new T.Filter(5000, "lowpass")), n(new T.Filter(400, "highpass")), n(new T.Gain(0.012 + r.rain * 0.05)), gate("rain"), this.output);
     }
     if (r.wind > 0.2) {
       const wind = n(new T.Noise("brown").start());
-      wind.chain(n(new T.AutoFilter({ frequency: 0.05 + r.wind * 0.15, baseFrequency: 200, octaves: 3, depth: 0.8 }).start()), n(new T.Gain(r.wind * 0.06)), this.output);
+      wind.chain(n(new T.AutoFilter({ frequency: 0.05 + r.wind * 0.15, baseFrequency: 200, octaves: 3, depth: 0.8 }).start()), n(new T.Gain(r.wind * 0.06)), gate("wind"), this.output);
     }
     // City textures from the DNA: the sea on the coast (slow swells), the hum of a dense city (low and steady)
     if (r.textures.sea > 0.05) {
       const sea = n(new T.Noise("pink").start());
-      sea.chain(n(new T.AutoFilter({ frequency: 0.07, baseFrequency: 250, octaves: 2.5, depth: 0.9 }).start()), n(new T.Filter(2200, "lowpass")), n(new T.Gain(r.textures.sea * 0.035)), this.output);
+      sea.chain(n(new T.AutoFilter({ frequency: 0.07, baseFrequency: 250, octaves: 2.5, depth: 0.9 }).start()), n(new T.Filter(2200, "lowpass")), n(new T.Gain(r.textures.sea * 0.035)), gate("sea"), this.output);
     }
     if (r.textures.hum > 0.05) {
       const hum = n(new T.Noise("brown").start());
-      hum.chain(n(new T.Filter(160, "lowpass")), n(new T.Gain(r.textures.hum * 0.05)), this.output);
+      hum.chain(n(new T.Filter(160, "lowpass")), n(new T.Gain(r.textures.hum * 0.05)), gate("hum"), this.output);
     }
 
     // Write and schedule one bar ahead, so slow-speaking instruments can start early and still land on the beat.
@@ -201,6 +218,16 @@ class Scene {
   fade(to: number, seconds: number) {
     this.output.gain.cancelScheduledValues(this.T.now());
     this.output.gain.rampTo(to, seconds);
+  }
+
+  /** Smoothly mute or unmute individual layers without clicking. */
+  setMutedLayers(muted: ReadonlySet<MixLayerId>) {
+    if (this.disposed) return;
+    const now = this.T.now();
+    for (const [id, gate] of this.layerGates) {
+      gate.gain.cancelScheduledValues(now);
+      gate.gain.rampTo(muted.has(id) ? 0 : 1, 0.12);
+    }
   }
 
   dispose() {
@@ -281,12 +308,30 @@ class SoundEngine {
   private sceneSignature: string | null = null;
   private fadingOut = new Set<Scene>();
   private level: Level | null = null;
+  private mutedLayers: ReadonlySet<MixLayerId> = new Set();
   private listeners = new Set<Listener>();
   private version = 0;
 
   /** True only for the full soundtrack (a hover preview is not "playing"). */
   isPlaying = () => this.level === "full";
   isUnlocked = () => this.module !== null && this.module.getContext().state === "running";
+  getMutedLayers = () => this.mutedLayers;
+
+  toggleLayer = (layer: MixLayerId) => {
+    const next = new Set(this.mutedLayers);
+    if (next.has(layer)) next.delete(layer);
+    else next.add(layer);
+    this.mutedLayers = next;
+    this.scene?.setMutedLayers(next);
+    this.emit();
+  };
+
+  resetMutedLayers = () => {
+    if (this.mutedLayers.size === 0) return;
+    this.mutedLayers = new Set();
+    this.scene?.setMutedLayers(this.mutedLayers);
+    this.emit();
+  };
 
   subscribe = (listener: Listener) => {
     this.listeners.add(listener);
@@ -386,15 +431,16 @@ class SoundEngine {
       // Real instruments: fetch and decode their samples first (cached after the first time)
       const samples = await loadInstruments(T, bandInstruments(recipe.band));
       if (version !== this.version) return; // another city was chosen while loading
-      const scene = new Scene(T, recipe, samples, this.master!);
-      transport.swing = 0; // the composer swings every part itself
       const previous = this.scene;
+      const sameCity = previous !== null && previous.cityId === recipe.cityId;
+      if (!sameCity && this.mutedLayers.size > 0) this.mutedLayers = new Set();
+      const scene = new Scene(T, recipe, samples, this.master!, this.mutedLayers);
+      transport.swing = 0; // the composer swings every part itself
       this.scene = scene;
       this.sceneSignature = signature;
       // Anything still fading from an earlier change goes now, so at most two songs ever sound at once
       for (const old of this.fadingOut) old.dispose();
       this.fadingOut.clear();
-      const sameCity = previous !== null && previous.cityId === recipe.cityId;
       if (previous && wasSounding && sameCity) {
         // Same city, new hour or new conditions: evolve. The new song comes in on the next bar line while the old
         // one plays out the bar it has written; both share the city's home note, so the blend stays related.
