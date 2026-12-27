@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { PixelPlanet, type City } from "@/components/planet/PixelPlanet";
 import { CitySearch } from "@/components/CitySearch";
 import { SoundscapePanel } from "@/components/SoundscapePanel";
+import { ListeningRoutes } from "@/components/ListeningRoutes";
 import { getSoundEngine } from "@/components/soundscape/engine";
 import { createSoundRecipe, type TrafficInput } from "@/components/soundscape/recipe";
 import { parseTone, type Tone } from "@/components/soundscape/tone";
@@ -166,11 +167,19 @@ export default function Home() {
           <p className="font-pixel text-lead text-text lg:text-title">Sound of the City</p>
           <p className="mt-1 text-small text-balance text-muted">Every city plays live music made from its weather, air and traffic.</p>
         </div>
-        <CitySearch
-          className="pointer-events-auto lg:w-[22rem]"
-          selectedCityId={selectedCityId}
-          onSelectCity={setSelectedCityId}
-        />
+        <div className="pointer-events-auto flex w-full items-center gap-2 lg:w-auto lg:justify-end">
+          <CitySearch
+            className="min-w-0 flex-1 lg:w-[22rem]"
+            selectedCityId={selectedCityId}
+            onSelectCity={setSelectedCityId}
+          />
+          <ListeningRoutes
+            cities={cities}
+            places={world?.places ?? {}}
+            selectedCityId={selectedCityId}
+            onSelectCity={setSelectedCityId}
+          />
+        </div>
       </header>
 
       {selectedCity ? (
