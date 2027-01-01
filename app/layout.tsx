@@ -13,6 +13,8 @@ const atkinson = Atkinson_Hyperlegible_Next({
   variable: "--font-atkinson",
   subsets: ["latin", "latin-ext"],
   display: "swap",
+  // Next.js 16.5.1 has no precomputed fallback metrics for this font family.
+  adjustFontFallback: false,
 });
 
 export const metadata: Metadata = {

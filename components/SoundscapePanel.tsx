@@ -7,6 +7,7 @@ import { GENRES, SAMPLES, type Instrument } from "@/components/soundscape/bands"
 import { createSoundRecipe, type AirInput, type TrafficInput, type WeatherInput } from "@/components/soundscape/recipe";
 import type { ToneCity } from "@/components/soundscape/tone";
 import { WhyItSounds } from "@/components/WhyItSounds";
+import { toggleSavedCity, useSavedCities } from "@/components/listeningRouteStore";
 
 type Weather = WeatherInput & { time: string };
 
@@ -100,9 +101,23 @@ function PlayIcon({ playing }: { playing: boolean }) {
   );
 }
 
+function StarIcon({ filled }: { filled: boolean }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4" fill="currentColor" shapeRendering="crispEdges">
+      {filled ? (
+        <path d="M6 1h4v3h3v2h2v3h-2v2h-2v2H9v2H7v-2H5v-2H3V9H1V6h2V4h3z" />
+      ) : (
+        <path d="M6 1h4v3h3v2h2v3h-2v2h-2v2H9v2H7v-2H5v-2H3V9H1V6h2V4h3zm1 2v3H4v2H3v1h2v2h2v2h2v-2h2V9h2V8h-2V6H9V3z" />
+      )}
+    </svg>
+  );
+}
+
 export function SoundscapePanel({ city, weather, air, traffic, generatedAt, dataMessage, tone }: Props) {
   const engine = getSoundEngine();
   const playing = useSyncExternalStore(engine.subscribe, engine.isPlaying, () => false);
+  const savedCityIds = useSavedCities();
+  const isSaved = savedCityIds.includes(city.id);
   const now = useMinuteClock();
   const [busy, setBusy] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -208,14 +223,28 @@ export function SoundscapePanel({ city, weather, air, traffic, generatedAt, data
         {/* Grab handle: the sheet's affordance on phones */}
         <span aria-hidden="true" className="mx-auto mb-3 block h-1 w-10 rounded-full bg-line lg:hidden" />
 
-        <header className="flex items-baseline justify-between gap-4">
+        <header className="flex items-center justify-between gap-3">
           <p className="min-w-0 truncate text-body">
             <span className="font-semibold">{city.name}</span>
             <span className="text-muted">, {city.country}</span>
           </p>
-          <p className="shrink-0 text-small tabular-nums text-muted">
-            <span className="text-text">{recipe.localTime}</span> local time
-          </p>
+          <div className="flex shrink-0 items-center gap-2">
+            <p className="text-small tabular-nums text-muted">
+              <span className="text-text">{recipe.localTime}</span> local
+            </p>
+            <button
+              type="button"
+              aria-pressed={isSaved}
+              aria-label={isSaved ? `Remove ${city.name} from saved cities` : `Save ${city.name} to your setlist`}
+              onClick={() => toggleSavedCity(city.id)}
+              className={`focus-ring grid min-h-11 min-w-11 place-items-center rounded-control border transition-colors duration-(--duration-fast) ${
+                isSaved ? "border-accent bg-accent/10 text-accent" : "border-line text-muted hover:bg-raised hover:text-text"
+              }`}
+              title={isSaved ? "Saved to your setlist" : "Save to your setlist"}
+            >
+              <StarIcon filled={isSaved} />
+            </button>
+          </div>
         </header>
 
         <h1 id="mood-title" className="mt-3 font-pixel text-title tracking-tight text-balance lg:text-display">
